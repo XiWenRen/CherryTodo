@@ -2,7 +2,7 @@ import { TaskItem } from '../types';
 
 export function getOnboardingTasks(): TaskItem[] {
   const now = new Date();
-  
+
   // Today 18:00
   const today18 = new Date(now);
   today18.setHours(18, 0, 0, 0);
@@ -17,8 +17,8 @@ export function getOnboardingTasks(): TaskItem[] {
   return [
     {
       id: 'guide-task-gesture',
-      title: '长按此任务：体验樱桃投喂小动物（完成 / 延后 / 删除）',
-      rawInput: '长按此任务：体验樱桃投喂小动物（完成 / 延后 / 删除） 今天 18:00 #新手引导 #手势交互',
+      title: '长按此卡片拖拽樱桃喂给右侧悬浮伴侣，或左滑延后与删除',
+      rawInput: '长按此卡片拖拽樱桃喂给右侧悬浮伴侣，或左滑延后与删除 今天 18:00 #新手引导 #手势交互',
       category: '即刻完成',
       urgencyScore: 0.9,
       tags: ['新手引导', '手势交互'],
@@ -29,7 +29,7 @@ export function getOnboardingTasks(): TaskItem[] {
       createdAt: now.getTime(),
       updatedAt: now.getTime(),
       notes: [
-        '按住卡片拖拽樱桃，滑向左侧小恐龙删除、中间树懒延后、右侧小松鼠完成'
+        '点击左侧樱桃图标可开启专注时钟；长按卡片将化成樱桃，拖向右侧悬浮伴侣即可完成任务'
       ]
     },
     {
@@ -46,7 +46,7 @@ export function getOnboardingTasks(): TaskItem[] {
       createdAt: now.getTime() - 1000,
       updatedAt: now.getTime() - 1000,
       notes: [
-        '直接输入如「明天上午10点评审方案 #产品」，AI 将自动识别时间、分类与具体事情标签'
+        '输入如「今天下午1-2点，开金融产品平台商务谈判会议」，将自动提取时间段、标题与标签'
       ]
     }
   ];

@@ -1,22 +1,21 @@
 import React, { useState, useMemo, useEffect } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
 import { 
   ChevronLeft, 
   ChevronRight, 
-  Flame, 
-  CheckCircle2, 
-  Clock, 
   Copy, 
   Download, 
   Check, 
   Sparkles, 
   X, 
-  Calendar as CalendarIcon,
   Tag as TagIcon,
   Plus,
   Bookmark,
   FileText
 } from 'lucide-react';
 import { TaskItem, TaskCategory, AppTheme, CalendarViewMode, ReportType, CherrySubtask } from '../types';
+import { CherryIcon } from './CherryIcon';
+import { BACKDROP_VARIANTS, SHEET_VARIANTS, SPRING_SNAPPY } from '../design/motion';
 
 interface CalendarReportsViewProps {
   tasks: TaskItem[];
@@ -595,75 +594,64 @@ export const CalendarReportsView: React.FC<CalendarReportsViewProps> = ({
   return (
     <div className="w-full space-y-2 select-none">
       {/* 1. Top Sub-Tab Switcher & Universal Status Filter */}
-      <div className="flex items-center justify-between gap-1 border-b border-[var(--border-subtle)] pb-2">
-        <div className="flex items-center gap-1 p-0.5 rounded-lg bg-[var(--chip-bg)] border border-[var(--chip-border)]">
-          <button
-            type="button"
-            onClick={() => setActiveTab('calendar')}
-            className={`px-2.5 py-1 rounded-md text-xs font-medium whitespace-nowrap transition-colors ${
-              activeTab === 'calendar'
-                ? 'bg-[var(--chip-hover)] text-[var(--text-main)] font-semibold shadow-xs'
-                : 'text-[var(--text-sub)] hover:text-[var(--text-main)]'
-            }`}
-          >
-            日历
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('heatmap')}
-            className={`px-2.5 py-1 rounded-md text-xs font-medium whitespace-nowrap transition-colors ${
-              activeTab === 'heatmap'
-                ? 'bg-[var(--chip-hover)] text-[var(--text-main)] font-semibold shadow-xs'
-                : 'text-[var(--text-sub)] hover:text-[var(--text-main)]'
-            }`}
-          >
-            热点
-          </button>
+      <div className="flex items-center justify-between gap-2 border-b-[0.5px] border-[var(--border-hairline)] pb-2.5">
+        <div className="p-[3px] rounded-[12px] bg-[var(--chip-bg)] border-[0.5px] border-[var(--border-hairline)] flex items-center relative">
+          {(['calendar', 'heatmap'] as const).map((tab) => {
+            const isActive = activeTab === tab;
+            return (
+              <button
+                key={tab}
+                type="button"
+                onClick={() => setActiveTab(tab)}
+                className={`relative px-3 py-1 rounded-[9px] text-[12px] leading-[16px] tracking-[-0.01em] whitespace-nowrap transition-colors cursor-pointer ${
+                  isActive
+                    ? 'text-[var(--text-main)] font-semibold'
+                    : 'text-[var(--text-sub)] hover:text-[var(--text-main)] font-medium'
+                }`}
+              >
+                {isActive && (
+                  <motion.div
+                    layoutId="trajectory-segment-pill"
+                    transition={SPRING_SNAPPY}
+                    className="absolute inset-0 rounded-[9px] bg-[var(--bg-card)] shadow-[var(--shadow-card)] border-[0.5px] border-[var(--border-hairline)]"
+                  />
+                )}
+                <span className="relative z-10">{tab === 'calendar' ? '日历日程' : '专注热力'}</span>
+              </button>
+            );
+          })}
         </div>
 
         {/* Universal Status Filter (shared across Calendar, Heatmap, Reports) */}
-        <div className="flex items-center gap-0.5 bg-[var(--chip-bg)] p-0.5 rounded-lg border border-[var(--chip-border)]">
-          <button
-            type="button"
-            onClick={() => setStatusFilter('all')}
-            className={`px-2 py-0.5 rounded text-[11px] whitespace-nowrap transition-colors ${
-              statusFilter === 'all' ? 'bg-[var(--chip-hover)] text-[var(--text-main)] font-medium shadow-xs' : 'text-[var(--text-faint)] hover:text-[var(--text-sub)]'
-            }`}
-          >
-            全部
-          </button>
-          <button
-            type="button"
-            onClick={() => setStatusFilter('pending')}
-            className={`px-2 py-0.5 rounded text-[11px] whitespace-nowrap transition-colors ${
-              statusFilter === 'pending' ? 'bg-[var(--chip-hover)] text-[var(--text-main)] font-medium shadow-xs' : 'text-[var(--text-faint)] hover:text-[var(--text-sub)]'
-            }`}
-          >
-            待办
-          </button>
-          <button
-            type="button"
-            onClick={() => setStatusFilter('completed')}
-            className={`px-2 py-0.5 rounded text-[11px] whitespace-nowrap transition-colors ${
-              statusFilter === 'completed' ? 'bg-[var(--chip-hover)] text-[var(--text-main)] font-medium shadow-xs' : 'text-[var(--text-faint)] hover:text-[var(--text-sub)]'
-            }`}
-          >
-            完成
-          </button>
+        <div className="flex items-center gap-0.5 bg-[var(--chip-bg)] p-[3px] rounded-[10px] border-[0.5px] border-[var(--border-hairline)]">
+          {(['all', 'pending', 'completed'] as const).map((st) => (
+            <button
+              key={st}
+              type="button"
+              onClick={() => setStatusFilter(st)}
+              className={`px-2 py-0.5 rounded-[7px] text-[11px] whitespace-nowrap transition-colors cursor-pointer ${
+                statusFilter === st
+                  ? 'bg-[var(--bg-card)] text-[var(--text-main)] font-medium shadow-[var(--shadow-card)] border-[0.5px] border-[var(--border-hairline)]'
+                  : 'text-[var(--text-faint)] hover:text-[var(--text-sub)]'
+              }`}
+            >
+              {st === 'all' ? '全部' : st === 'pending' ? '待办' : '完成'}
+            </button>
+          ))}
         </div>
       </div>
 
-      {/* 2. Universal Tag Filter & Presets Bar (Requirement 2) */}
-      <div className="p-1.5 rounded-xl bg-[var(--chip-bg)] border border-[var(--chip-border)] space-y-1.5">
+      {/* 2. Universal Tag Filter & Presets Bar */}
+      <div className="p-2 rounded-[14px] bg-[var(--bg-card)] border-[0.5px] border-[var(--border-hairline)] shadow-[var(--shadow-card)] space-y-1.5">
         <div className="flex items-center justify-between gap-1 text-[11px]">
           <div className="flex items-center gap-1.5 overflow-x-auto py-0.5 pr-1 no-scrollbar">
             <button
               type="button"
               onClick={() => setIsTagFilterExpanded(prev => !prev)}
-              className="flex items-center gap-1 text-[var(--text-main)] font-medium shrink-0 hover:opacity-80"
+              className="flex items-center gap-1 text-[var(--text-main)] font-medium shrink-0 hover:opacity-80 cursor-pointer tabular-nums"
               title="展开/收起标签筛选"
             >
-              <TagIcon className="w-3 h-3 text-indigo-400" />
+              <TagIcon className="w-3 h-3 text-[var(--accent-indigo)]" strokeWidth={1.65} />
               <span>标签 ({selectedTags.length}/{allUniqueTags.length})</span>
             </button>
 
@@ -672,12 +660,12 @@ export const CalendarReportsView: React.FC<CalendarReportsViewProps> = ({
               {tagPresets.map(preset => (
                 <div
                   key={preset.id}
-                  className="flex items-center gap-0.5 px-1.5 py-0.2 rounded bg-[var(--bg-panel)] border border-[var(--chip-border)] text-[10px]"
+                  className="flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-[var(--chip-bg)] border-[0.5px] border-[var(--border-hairline)] text-[10px]"
                 >
                   <button
                     type="button"
                     onClick={() => handleApplyPreset(preset)}
-                    className="hover:text-indigo-400 transition-colors"
+                    className="hover:text-[var(--accent-indigo)] transition-colors cursor-pointer"
                   >
                     {preset.name}
                   </button>
@@ -685,9 +673,10 @@ export const CalendarReportsView: React.FC<CalendarReportsViewProps> = ({
                     <button
                       type="button"
                       onClick={(e) => handleDeletePreset(preset.id, e)}
-                      className="text-[var(--text-faint)] hover:text-rose-400 ml-0.5"
+                      className="text-[var(--text-faint)] hover:text-[var(--accent-cherry)] ml-0.5 cursor-pointer flex items-center"
+                      aria-label="删除预设"
                     >
-                      ✕
+                      <X className="w-2.5 h-2.5" strokeWidth={1.65} />
                     </button>
                   )}
                 </div>
@@ -696,10 +685,10 @@ export const CalendarReportsView: React.FC<CalendarReportsViewProps> = ({
               <button
                 type="button"
                 onClick={() => setIsSavingPreset(true)}
-                className="px-1.5 py-0.2 rounded bg-[var(--bg-panel)] text-[10px] text-indigo-400 hover:bg-[var(--chip-hover)] border border-[var(--chip-border)] flex items-center gap-0.5"
+                className="px-1.5 py-0.5 rounded-md bg-[var(--chip-bg)] text-[10px] text-[var(--accent-indigo)] hover:bg-[var(--chip-hover)] border-[0.5px] border-[var(--border-hairline)] flex items-center gap-0.5 cursor-pointer"
                 title="将当前选中的标签保存为组合"
               >
-                <Plus className="w-2.5 h-2.5" />
+                <Plus className="w-2.5 h-2.5" strokeWidth={1.65} />
                 <span>存组合</span>
               </button>
             </div>
@@ -709,7 +698,7 @@ export const CalendarReportsView: React.FC<CalendarReportsViewProps> = ({
             <button
               type="button"
               onClick={handleSelectAllTags}
-              className="text-[10px] text-blue-400 hover:underline shrink-0"
+              className="text-[10px] text-[var(--accent-sky)] hover:underline shrink-0 cursor-pointer"
             >
               全选
             </button>
@@ -718,34 +707,34 @@ export const CalendarReportsView: React.FC<CalendarReportsViewProps> = ({
 
         {/* Inline Save Preset Input */}
         {isSavingPreset && (
-          <div className="flex items-center gap-1.5 pt-1 border-t border-[var(--border-subtle)] text-xs">
-            <Bookmark className="w-3 h-3 text-indigo-400 shrink-0" />
+          <div className="flex items-center gap-1.5 pt-1.5 border-t-[0.5px] border-[var(--border-hairline)] text-xs">
+            <Bookmark className="w-3 h-3 text-[var(--accent-indigo)] shrink-0" strokeWidth={1.65} />
             <input
               type="text"
               placeholder="输入组合名称（如：工作项目）"
               value={newPresetName}
               onChange={e => setNewPresetName(e.target.value)}
-              className="flex-1 bg-[var(--bg-panel)] px-2 py-0.5 rounded text-xs text-[var(--text-main)] outline-none border border-[var(--chip-border)]"
+              className="flex-1 bg-[var(--bg-input)] px-2 py-1 rounded-lg text-xs text-[var(--text-main)] outline-none border-[0.5px] border-[var(--border-hairline)]"
               autoFocus
             />
             <button
               type="button"
               onClick={handleSaveCurrentAsPreset}
-              className="px-2 py-0.5 rounded bg-indigo-500 text-white text-[11px] whitespace-nowrap"
+              className="px-2.5 py-1 rounded-lg bg-[var(--accent-indigo)] text-white text-[11px] whitespace-nowrap cursor-pointer"
             >
               保存
             </button>
             <button
               type="button"
               onClick={() => setIsSavingPreset(false)}
-              className="text-[11px] text-[var(--text-faint)] hover:text-[var(--text-main)] px-1"
+              className="text-[11px] text-[var(--text-faint)] hover:text-[var(--text-main)] px-1 cursor-pointer"
             >
               取消
             </button>
           </div>
         )}
 
-        {/* Scrollable / Multi-line Tag Chips: Click to toggle, Click ✕ to remove */}
+        {/* Scrollable / Multi-line Tag Chips */}
         <div className={`flex flex-wrap gap-1 ${isTagFilterExpanded ? '' : 'max-h-12 overflow-y-auto'}`}>
           {allUniqueTags.map(tag => {
             const isSelected = selectedTags.includes(tag);
@@ -753,10 +742,10 @@ export const CalendarReportsView: React.FC<CalendarReportsViewProps> = ({
               <span
                 key={tag}
                 onClick={() => handleToggleTag(tag)}
-                className={`inline-flex items-center gap-1 px-1.5 py-0.2 rounded text-[10px] cursor-pointer transition-colors ${
+                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] cursor-pointer transition-colors border-[0.5px] ${
                   isSelected
-                    ? 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/30'
-                    : 'bg-[var(--bg-panel)] text-[var(--text-faint)] border border-transparent opacity-60'
+                    ? 'bg-indigo-500/12 text-[var(--accent-indigo)] border-indigo-500/25'
+                    : 'bg-[var(--chip-bg)] text-[var(--text-faint)] border-transparent opacity-60'
                 }`}
               >
                 <span>#{tag}</span>
@@ -764,10 +753,10 @@ export const CalendarReportsView: React.FC<CalendarReportsViewProps> = ({
                   <button
                     type="button"
                     onClick={(e) => handleRemoveTag(tag, e)}
-                    className="hover:text-rose-400 font-bold ml-0.5"
+                    className="hover:text-[var(--accent-cherry)] ml-0.5 flex items-center cursor-pointer"
                     title="移除该标签"
                   >
-                    ✕
+                    <X className="w-2.5 h-2.5" strokeWidth={1.65} />
                   </button>
                 )}
               </span>
@@ -777,26 +766,28 @@ export const CalendarReportsView: React.FC<CalendarReportsViewProps> = ({
           {/* Include Untagged Toggle Chip */}
           <span
             onClick={() => setIncludeUntagged(prev => !prev)}
-            className={`inline-flex items-center gap-1 px-1.5 py-0.2 rounded text-[10px] cursor-pointer transition-colors ${
+            className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] cursor-pointer transition-colors border-[0.5px] ${
               includeUntagged
-                ? 'bg-zinc-500/20 text-[var(--text-sub)] border border-zinc-500/30'
-                : 'bg-[var(--bg-panel)] text-[var(--text-faint)] border border-transparent opacity-60'
+                ? 'bg-[var(--chip-hover)] text-[var(--text-sub)] border-[var(--border-hairline)]'
+                : 'bg-[var(--chip-bg)] text-[var(--text-faint)] border-transparent opacity-60'
             }`}
           >
             <span>无标签事项</span>
-            {includeUntagged ? <span>✓</span> : <span>✕</span>}
+            {includeUntagged ? (
+              <Check className="w-2.5 h-2.5" strokeWidth={1.65} />
+            ) : (
+              <X className="w-2.5 h-2.5" strokeWidth={1.65} />
+            )}
           </span>
         </div>
       </div>
 
-      {/* 3. Distinct Visual Transition Divider between Universal Controls and Tab Views */}
+      {/* 3. Visual Transition Divider */}
       <div className="relative py-2 flex items-center justify-center">
-        <div className="w-full border-t border-[var(--border-subtle)]" />
-        <div className="absolute px-3 py-0.5 rounded-full text-[10px] font-medium tracking-wider text-[var(--text-sub)] bg-[var(--bg-panel)] border border-[var(--chip-border)] shadow-xs flex items-center gap-1.5">
-          <span className="w-1.5 h-1.5 rounded-full bg-indigo-500 animate-pulse" />
-          <span>
-            {activeTab === 'calendar' ? '日历视图' : '活跃热度'}
-          </span>
+        <div className="w-full border-t-[0.5px] border-[var(--border-hairline)]" />
+        <div className="absolute px-3 py-0.5 rounded-full text-[10px] font-medium tracking-wider text-[var(--text-sub)] bg-[var(--bg-card)] border-[0.5px] border-[var(--border-hairline)] shadow-[var(--shadow-card)] flex items-center gap-1.5 tabular-nums">
+          <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent-indigo)]" />
+          <span>{activeTab === 'calendar' ? '日历视图' : '活跃热度'}</span>
           <span className="text-[9px] text-[var(--text-faint)]">
             ({statusFilter === 'all' ? '全部' : statusFilter === 'pending' ? '待办' : '完成'} · {universalFilteredTasks.length}项)
           </span>
@@ -804,7 +795,7 @@ export const CalendarReportsView: React.FC<CalendarReportsViewProps> = ({
       </div>
 
       {/* ====================================================================== */}
-      {/* Tab 1: Calendar View (Compact, Fixed Heights, Clean)                   */}
+      {/* Tab 1: Calendar View                                                   */}
       {/* ====================================================================== */}
       {activeTab === 'calendar' && (
         <div className="space-y-2">
@@ -814,148 +805,143 @@ export const CalendarReportsView: React.FC<CalendarReportsViewProps> = ({
               <button
                 type="button"
                 onClick={() => setCurrentDate(new Date())}
-                className="px-2 py-1 rounded text-xs bg-[var(--chip-bg)] hover:bg-[var(--chip-hover)] text-[var(--text-main)] border border-[var(--chip-border)] whitespace-nowrap"
+                className="px-2.5 py-1 rounded-lg text-xs bg-[var(--chip-bg)] hover:bg-[var(--chip-hover)] text-[var(--text-main)] border-[0.5px] border-[var(--border-hairline)] whitespace-nowrap cursor-pointer"
               >
                 今天
               </button>
               <button
                 type="button"
                 onClick={handlePrev}
-                className="w-6 h-6 rounded flex items-center justify-center hover:bg-[var(--chip-hover)] text-[var(--text-sub)]"
+                className="w-6 h-6 rounded-lg flex items-center justify-center hover:bg-[var(--chip-hover)] text-[var(--text-sub)] cursor-pointer"
                 title="上一期"
               >
-                <ChevronLeft className="w-3.5 h-3.5" />
+                <ChevronLeft className="w-3.5 h-3.5" strokeWidth={1.65} />
               </button>
               <button
                 type="button"
                 onClick={handleNext}
-                className="w-6 h-6 rounded flex items-center justify-center hover:bg-[var(--chip-hover)] text-[var(--text-sub)]"
+                className="w-6 h-6 rounded-lg flex items-center justify-center hover:bg-[var(--chip-hover)] text-[var(--text-sub)] cursor-pointer"
                 title="下一期"
               >
-                <ChevronRight className="w-3.5 h-3.5" />
+                <ChevronRight className="w-3.5 h-3.5" strokeWidth={1.65} />
               </button>
 
-              <span className="text-xs font-semibold text-[var(--text-main)] ml-0.5 whitespace-nowrap">
+              <span className="text-xs font-semibold text-[var(--text-main)] ml-0.5 whitespace-nowrap tabular-nums">
                 {currentDate.getFullYear()}年 {MONTH_NAMES[currentDate.getMonth()]}
               </span>
             </div>
 
             <div className="flex items-center gap-1.5 shrink-0">
-              {/* Report Modal Trigger Button in Calendar View */}
+              {/* Report Modal Trigger Button */}
               <button
                 type="button"
                 onClick={() => setIsReportModalOpen(true)}
-                className="h-6 px-2.5 rounded-lg bg-[var(--chip-bg)] hover:bg-[var(--chip-hover)] text-[var(--text-main)] border border-[var(--chip-border)] flex items-center gap-1.5 text-[11px] font-medium transition-all shadow-xs cursor-pointer active:scale-95"
+                className="h-6 px-2.5 rounded-lg bg-[var(--chip-bg)] hover:bg-[var(--chip-hover)] text-[var(--text-main)] border-[0.5px] border-[var(--border-hairline)] flex items-center gap-1.5 text-[11px] font-medium transition-all cursor-pointer active:scale-95"
                 title="打开任务效能与工作报告弹窗"
               >
-                <FileText className="w-3 h-3 text-sky-400" />
+                <FileText className="w-3 h-3 text-[var(--accent-sky)]" strokeWidth={1.65} />
                 <span>生成报告</span>
               </button>
 
               {/* Mode: 月 / 周 / 日程 */}
-              <div className="flex items-center bg-[var(--chip-bg)] p-0.5 rounded-lg border border-[var(--chip-border)]">
-                <button
-                  type="button"
-                  onClick={() => setCalendarMode('month')}
-                  className={`px-2 py-0.5 rounded text-[11px] whitespace-nowrap ${
-                    calendarMode === 'month' ? 'bg-[var(--chip-hover)] text-[var(--text-main)] font-medium' : 'text-[var(--text-faint)]'
-                  }`}
-                >
-                  月
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCalendarMode('week')}
-                  className={`px-2 py-0.5 rounded text-[11px] whitespace-nowrap ${
-                    calendarMode === 'week' ? 'bg-[var(--chip-hover)] text-[var(--text-main)] font-medium' : 'text-[var(--text-faint)]'
-                  }`}
-                >
-                  周
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCalendarMode('agenda')}
-                  className={`px-2 py-0.5 rounded text-[11px] whitespace-nowrap ${
-                    calendarMode === 'agenda' ? 'bg-[var(--chip-hover)] text-[var(--text-main)] font-medium' : 'text-[var(--text-faint)]'
-                  }`}
-                >
-                  日程
-                </button>
+              <div className="flex items-center bg-[var(--chip-bg)] p-[2px] rounded-lg border-[0.5px] border-[var(--border-hairline)]">
+                {(['month', 'week', 'agenda'] as const).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => setCalendarMode(m)}
+                    className={`px-2 py-0.5 rounded-[6px] text-[11px] whitespace-nowrap cursor-pointer transition-colors ${
+                      calendarMode === m
+                        ? 'bg-[var(--bg-card)] text-[var(--text-main)] font-medium shadow-[var(--shadow-card)]'
+                        : 'text-[var(--text-faint)] hover:text-[var(--text-sub)]'
+                    }`}
+                  >
+                    {m === 'month' ? '月' : m === 'week' ? '周' : '日程'}
+                  </button>
+                ))}
               </div>
             </div>
           </div>
 
-          {/* Month Matrix (Fixed cell height, single-line truncated tasks) */}
+          {/* Month Matrix */}
           {calendarMode === 'month' && (
-            <div className="rounded-xl border border-[var(--border-subtle)] overflow-hidden bg-[var(--bg-panel)]">
+            <div className="rounded-[14px] border-[0.5px] border-[var(--border-hairline)] overflow-hidden bg-[var(--bg-card)] shadow-[var(--shadow-card)]">
               {/* Weekday Header */}
-              <div className="grid grid-cols-7 border-b border-[var(--border-subtle)] bg-[var(--chip-bg)] text-center text-[10px] font-medium text-[var(--text-sub)] py-1">
+              <div className="grid grid-cols-7 border-b-[0.5px] border-[var(--border-hairline)] bg-[var(--chip-bg)] text-center text-[10px] font-medium text-[var(--text-sub)] py-1.5">
                 {WEEKDAY_NAMES.map(w => (
                   <div key={w}>{w}</div>
                 ))}
               </div>
 
-              {/* 7 Columns Matrix with Strictly Fixed Height Cells */}
-              <div className="grid grid-cols-7 divide-x divide-y divide-[var(--border-subtle)]">
+              {/* 7 Columns Matrix */}
+              <div className="grid grid-cols-7 divide-x-[0.5px] divide-y-[0.5px] divide-[var(--border-hairline)]">
                 {monthMatrix.map(day => {
                   const dayTasks = tasksByDate[day.dateStr] || [];
                   const topTasks = dayTasks.slice(0, 2);
                   const moreCount = dayTasks.length - 2;
+                  const hasCherry = Boolean(allCherryStats.cherryByDate[day.dateStr]);
+                  const hasCompleted = dayTasks.some(t => t.completed);
+                  const hasPending = dayTasks.some(t => !t.completed);
 
                   return (
                     <div
                       key={day.dateStr}
-                      className={`h-[68px] sm:h-[78px] p-1 flex flex-col justify-between overflow-hidden transition-colors ${
-                        day.isCurrentMonth ? 'bg-transparent' : 'bg-black/10 dark:bg-white/[0.015] opacity-40'
-                      } ${day.isToday ? 'bg-blue-500/10' : ''}`}
+                      className={`h-[72px] sm:h-[82px] p-1 flex flex-col justify-between overflow-hidden transition-colors ${
+                        day.isCurrentMonth ? 'bg-transparent' : 'opacity-40'
+                      } ${day.isToday ? 'bg-indigo-500/[0.06]' : ''}`}
                     >
                       {/* Date Header */}
                       <div className="flex items-center justify-between leading-none">
                         <span
-                          className={`text-[10px] font-mono leading-none w-4 h-4 flex items-center justify-center rounded-full ${
+                          className={`text-[10px] tabular-nums leading-none w-[20px] h-[20px] flex items-center justify-center rounded-full ${
                             day.isToday
-                              ? 'bg-blue-500 text-white font-bold'
+                              ? 'bg-[var(--accent-bg)] text-[var(--accent-fg)] font-semibold'
                               : day.isCurrentMonth
-                              ? 'text-[var(--text-main)]'
+                              ? 'text-[var(--text-main)] font-medium'
                               : 'text-[var(--text-faint)]'
                           }`}
                         >
                           {day.dayNum}
                         </span>
-                        <div className="flex items-center gap-1">
-                          {allCherryStats.cherryByDate[day.dateStr] && (
-                            <span 
-                              className="text-[9px] text-rose-400 font-mono flex items-center gap-0.5" 
-                              title={`本日达成 ${allCherryStats.cherryByDate[day.dateStr].count} 次樱桃专注 (${allCherryStats.cherryByDate[day.dateStr].minutes}分钟)`}
-                            >
-                              <span>🍒</span>
-                              <span>{allCherryStats.cherryByDate[day.dateStr].count}</span>
-                            </span>
+
+                        {/* 4px Semantic Dot Indicators */}
+                        <div className="flex items-center gap-[3px]">
+                          {hasCherry && (
+                            <span
+                              className="w-1 h-1 rounded-full bg-[var(--accent-cherry)]"
+                              title={`本日达成 ${allCherryStats.cherryByDate[day.dateStr].count} 次樱桃专注`}
+                            />
                           )}
-                          {dayTasks.length > 0 && (
-                            <span className="text-[9px] text-[var(--text-faint)] font-mono">
-                              {dayTasks.length}
-                            </span>
+                          {hasCompleted && (
+                            <span className="w-1 h-1 rounded-full bg-[var(--accent-emerald)]" />
+                          )}
+                          {hasPending && (
+                            <span className="w-1 h-1 rounded-full bg-[var(--accent-indigo)]" />
                           )}
                         </div>
                       </div>
 
-                      {/* Task Pills (Strictly Single Line, Truncated) */}
+                      {/* Task Pills */}
                       <div className="space-y-0.5 overflow-hidden flex-1 mt-0.5">
                         {topTasks.map(t => (
                           <button
                             key={t.id}
                             type="button"
                             onClick={() => setSelectedTask(t)}
-                            className={`w-full text-left h-[18px] px-1 rounded flex items-center gap-1 text-[10px] truncate border cursor-pointer ${
+                            className={`w-full text-left h-[18px] px-1 rounded-[5px] flex items-center gap-1 text-[10px] truncate border-[0.5px] cursor-pointer transition-colors ${
                               t.completed
                                 ? 'line-through opacity-50 bg-[var(--chip-bg)] border-transparent text-[var(--text-faint)]'
-                                : 'bg-[var(--chip-bg)] border-[var(--chip-border)] text-[var(--text-main)] hover:bg-[var(--chip-hover)]'
+                                : 'bg-[var(--chip-bg)] border-[var(--border-hairline)] text-[var(--text-main)] hover:bg-[var(--chip-hover)]'
                             }`}
                           >
-                            <span className="w-1.5 h-1.5 rounded-full shrink-0 bg-blue-400/80" />
+                            <span
+                              className="w-1 h-1 rounded-full shrink-0"
+                              style={{
+                                backgroundColor: t.completed ? 'var(--accent-emerald)' : 'var(--accent-indigo)',
+                              }}
+                            />
                             {t.cherrySubtasks && t.cherrySubtasks.length > 0 && (
-                              <span className="text-[10px] text-rose-400 select-none">🍒</span>
+                              <CherryIcon size={10} className="text-[var(--accent-cherry)] shrink-0" />
                             )}
                             <span className="truncate whitespace-nowrap">{t.title}</span>
                           </button>
@@ -965,7 +951,7 @@ export const CalendarReportsView: React.FC<CalendarReportsViewProps> = ({
                           <button
                             type="button"
                             onClick={() => setDayTasksModal({ date: day.dateStr, tasks: dayTasks })}
-                            className="text-[9px] font-mono text-blue-400 hover:underline leading-none pl-0.5"
+                            className="text-[9px] tabular-nums text-[var(--accent-indigo)] hover:underline leading-none pl-0.5 cursor-pointer"
                           >
                             +{moreCount}
                           </button>
@@ -980,25 +966,31 @@ export const CalendarReportsView: React.FC<CalendarReportsViewProps> = ({
 
           {/* Week Mode */}
           {calendarMode === 'week' && (
-            <div className="rounded-xl border border-[var(--border-subtle)] overflow-hidden bg-[var(--bg-panel)]">
-              <div className="grid grid-cols-7 divide-x divide-[var(--border-subtle)]">
+            <div className="rounded-[14px] border-[0.5px] border-[var(--border-hairline)] overflow-hidden bg-[var(--bg-card)] shadow-[var(--shadow-card)]">
+              <div className="grid grid-cols-7 divide-x-[0.5px] divide-[var(--border-hairline)]">
                 {weekDays.map(col => {
                   const dayTasks = tasksByDate[col.dateStr] || [];
                   return (
                     <div
                       key={col.dateStr}
                       className={`min-h-[260px] max-h-[360px] flex flex-col ${
-                        col.isToday ? 'bg-blue-500/5' : 'bg-transparent'
+                        col.isToday ? 'bg-indigo-500/[0.04]' : 'bg-transparent'
                       }`}
                     >
-                      <div className="p-1 border-b border-[var(--border-subtle)] text-center bg-[var(--chip-bg)]">
+                      <div className="p-1.5 border-b-[0.5px] border-[var(--border-hairline)] text-center bg-[var(--chip-bg)] flex flex-col items-center gap-0.5">
                         <div className="text-[10px] text-[var(--text-sub)]">{col.weekdayName}</div>
-                        <div className={`text-xs font-mono font-bold ${col.isToday ? 'text-blue-400' : 'text-[var(--text-main)]'}`}>
+                        <div
+                          className={`w-7 h-7 rounded-full flex items-center justify-center text-xs tabular-nums font-semibold ${
+                            col.isToday
+                              ? 'bg-[var(--accent-bg)] text-[var(--accent-fg)]'
+                              : 'text-[var(--text-main)]'
+                          }`}
+                        >
                           {col.dayNum}
                         </div>
                         {allCherryStats.cherryByDate[col.dateStr] && (
-                          <div className="text-[9px] text-rose-400 font-mono flex items-center justify-center gap-0.5 mt-0.5">
-                            <span>🍒</span>
+                          <div className="text-[9px] text-[var(--accent-cherry)] tabular-nums flex items-center justify-center gap-0.5 mt-0.5">
+                            <CherryIcon size={10} />
                             <span>{allCherryStats.cherryByDate[col.dateStr].count}</span>
                           </div>
                         )}
@@ -1008,12 +1000,17 @@ export const CalendarReportsView: React.FC<CalendarReportsViewProps> = ({
                           <div
                             key={t.id}
                             onClick={() => setSelectedTask(t)}
-                            className="p-1 rounded bg-[var(--chip-bg)] border border-[var(--chip-border)] text-[10px] truncate cursor-pointer hover:bg-[var(--chip-hover)]"
+                            className="p-1 rounded-md bg-[var(--chip-bg)] border-[0.5px] border-[var(--border-hairline)] text-[10px] truncate cursor-pointer hover:bg-[var(--chip-hover)]"
                           >
                             <div className="flex items-center gap-1">
-                              <span className="w-1.5 h-1.5 rounded-full shrink-0 bg-blue-400/80" />
+                              <span
+                                className="w-1 h-1 rounded-full shrink-0"
+                                style={{
+                                  backgroundColor: t.completed ? 'var(--accent-emerald)' : 'var(--accent-indigo)',
+                                }}
+                              />
                               {t.cherrySubtasks && t.cherrySubtasks.length > 0 && (
-                                <span className="text-[10px] text-rose-400 select-none">🍒</span>
+                                <CherryIcon size={10} className="text-[var(--accent-cherry)] shrink-0" />
                               )}
                               <span className={`truncate ${t.completed ? 'line-through text-[var(--text-faint)]' : 'text-[var(--text-main)]'}`}>
                                 {t.title}
@@ -1031,7 +1028,7 @@ export const CalendarReportsView: React.FC<CalendarReportsViewProps> = ({
 
           {/* Agenda Mode */}
           {calendarMode === 'agenda' && (
-            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5 space-y-2 max-h-[380px] overflow-y-auto">
+            <div className="rounded-[14px] border-[0.5px] border-[var(--border-hairline)] bg-[var(--bg-card)] shadow-[var(--shadow-card)] p-2.5 space-y-2 max-h-[380px] overflow-y-auto">
               {Object.keys(tasksByDate).length === 0 ? (
                 <div className="text-center py-6 text-xs text-[var(--text-faint)]">暂无事项</div>
               ) : (
@@ -1039,7 +1036,7 @@ export const CalendarReportsView: React.FC<CalendarReportsViewProps> = ({
                   const dayTasks = tasksByDate[dStr];
                   return (
                     <div key={dStr} className="space-y-1">
-                      <div className="text-[11px] font-mono font-semibold text-[var(--text-sub)]">
+                      <div className="text-[11px] tabular-nums font-semibold text-[var(--text-sub)]">
                         {dStr} ({dayTasks.length})
                       </div>
                       <div className="space-y-1">
@@ -1047,10 +1044,15 @@ export const CalendarReportsView: React.FC<CalendarReportsViewProps> = ({
                           <div
                             key={t.id}
                             onClick={() => setSelectedTask(t)}
-                            className="p-1.5 rounded bg-[var(--chip-bg)] border border-[var(--chip-border)] text-xs flex items-center justify-between gap-2 cursor-pointer hover:bg-[var(--chip-hover)]"
+                            className="p-1.5 rounded-lg bg-[var(--chip-bg)] border-[0.5px] border-[var(--border-hairline)] text-xs flex items-center justify-between gap-2 cursor-pointer hover:bg-[var(--chip-hover)]"
                           >
                             <div className="flex items-center gap-1.5 min-w-0">
-                              <span className="w-1.5 h-1.5 rounded-full shrink-0 bg-blue-400/80" />
+                              <span
+                                className="w-1.5 h-1.5 rounded-full shrink-0"
+                                style={{
+                                  backgroundColor: t.completed ? 'var(--accent-emerald)' : 'var(--accent-indigo)',
+                                }}
+                              />
                               <span className={`truncate ${t.completed ? 'line-through text-[var(--text-faint)]' : 'text-[var(--text-main)]'}`}>
                                 {t.title}
                               </span>
@@ -1068,45 +1070,45 @@ export const CalendarReportsView: React.FC<CalendarReportsViewProps> = ({
       )}
 
       {/* ====================================================================== */}
-      {/* Tab 2: Activity Heatmap (Compact)                                      */}
+      {/* Tab 2: Activity Heatmap                                                */}
       {/* ====================================================================== */}
       {activeTab === 'heatmap' && (
         <div className="space-y-2.5">
           {/* Minimal 4-Pill Stats */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-            <div className="px-2.5 py-1.5 rounded-lg bg-[var(--chip-bg)] border border-[var(--chip-border)] text-xs flex items-center justify-between">
+            <div className="px-2.5 py-2 rounded-[12px] bg-[var(--bg-card)] border-[0.5px] border-[var(--border-hairline)] shadow-[var(--shadow-card)] text-xs flex items-center justify-between">
               <span className="text-[var(--text-faint)]">已完成</span>
-              <span className="font-mono font-bold text-[var(--text-main)]">{heatmapData.totalCompleted}</span>
+              <span className="tabular-nums font-semibold text-[var(--text-main)]">{heatmapData.totalCompleted}</span>
             </div>
-            <div className="px-2.5 py-1.5 rounded-lg bg-[var(--chip-bg)] border border-[var(--chip-border)] text-xs flex items-center justify-between">
+            <div className="px-2.5 py-2 rounded-[12px] bg-[var(--bg-card)] border-[0.5px] border-[var(--border-hairline)] shadow-[var(--shadow-card)] text-xs flex items-center justify-between">
               <span className="text-[var(--text-faint)]">连续打卡</span>
-              <span className="font-mono font-bold text-orange-400">{heatmapData.currentStreak}天</span>
+              <span className="tabular-nums font-semibold text-[var(--accent-amber)]">{heatmapData.currentStreak}天</span>
             </div>
-            <div className="px-2.5 py-1.5 rounded-lg bg-[var(--chip-bg)] border border-[var(--chip-border)] text-xs flex items-center justify-between">
+            <div className="px-2.5 py-2 rounded-[12px] bg-[var(--bg-card)] border-[0.5px] border-[var(--border-hairline)] shadow-[var(--shadow-card)] text-xs flex items-center justify-between">
               <span className="text-[var(--text-faint)]">单日最高</span>
-              <span className="font-mono font-bold text-[var(--text-main)]">{heatmapData.maxSingleDay}项</span>
+              <span className="tabular-nums font-semibold text-[var(--text-main)]">{heatmapData.maxSingleDay}项</span>
             </div>
-            <div className="px-2.5 py-1.5 rounded-lg bg-[var(--chip-bg)] border border-[var(--chip-border)] text-xs flex items-center justify-between">
+            <div className="px-2.5 py-2 rounded-[12px] bg-[var(--bg-card)] border-[0.5px] border-[var(--border-hairline)] shadow-[var(--shadow-card)] text-xs flex items-center justify-between">
               <span className="text-[var(--text-faint)]">当前范围</span>
-              <span className="font-mono font-bold text-[var(--text-main)]">{universalFilteredTasks.length}项</span>
+              <span className="tabular-nums font-semibold text-[var(--text-main)]">{universalFilteredTasks.length}项</span>
             </div>
             {/* Cherry Clock Global Stats Pill */}
-            <div className="px-2.5 py-1.5 rounded-lg bg-rose-500/10 border border-rose-500/20 text-xs flex items-center justify-between col-span-2 sm:col-span-4">
-              <div className="flex items-center gap-1.5 text-rose-400 font-medium">
-                <span className="text-sm">🍒</span>
+            <div className="px-3 py-2 rounded-[12px] bg-[var(--accent-cherry-subtle)] border-[0.5px] border-[var(--accent-cherry)]/20 text-xs flex items-center justify-between col-span-2 sm:col-span-4">
+              <div className="flex items-center gap-1.5 text-[var(--accent-cherry)] font-medium">
+                <CherryIcon size={14} />
                 <span>樱桃专注达成</span>
               </div>
-              <div className="flex items-center gap-2 font-mono">
-                <span className="font-bold text-rose-400">{allCherryStats.totalCherryCount} 颗</span>
+              <div className="flex items-center gap-2 tabular-nums">
+                <span className="font-semibold text-[var(--accent-cherry)]">{allCherryStats.totalCherryCount} 颗</span>
                 <span className="text-[10px] text-[var(--text-faint)]">({allCherryStats.totalCherryMinutes} 分钟专注)</span>
               </div>
             </div>
           </div>
 
-          {/* Heatmap Grid */}
-          <div className="p-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-panel)] overflow-x-auto">
+          {/* Heatmap Grid (5-level stepped emerald opacity + 0.5px hairline) */}
+          <div className="p-3 rounded-[14px] border-[0.5px] border-[var(--border-hairline)] bg-[var(--bg-card)] shadow-[var(--shadow-card)] overflow-x-auto">
             <div className="inline-flex gap-1">
-              <div className="flex flex-col justify-between pr-1 text-[9px] text-[var(--text-faint)] font-mono">
+              <div className="flex flex-col justify-between pr-1.5 text-[9px] text-[var(--text-faint)] tabular-nums">
                 <span>一</span>
                 <span>三</span>
                 <span>五</span>
@@ -1119,22 +1121,22 @@ export const CalendarReportsView: React.FC<CalendarReportsViewProps> = ({
                       key={day.dateStr}
                       type="button"
                       onClick={() => setSelectedHeatmapDate(day.dateStr)}
-                      className={`w-3 h-3 rounded-[2px] transition-all cursor-pointer ${
+                      className={`w-3 h-3 rounded-[4px] border-[0.5px] border-[var(--border-hairline)] transition-transform cursor-pointer ${
                         day.isFuture
-                          ? 'opacity-20 bg-transparent border border-dashed border-[var(--chip-border)] pointer-events-none'
+                          ? 'opacity-20 bg-transparent border-dashed pointer-events-none'
                           : day.dateStr === selectedHeatmapDate
-                          ? 'ring-1.5 ring-blue-500 scale-110 z-10'
-                          : 'hover:scale-125'
+                          ? 'ring-1.5 ring-[var(--accent-indigo)] scale-115 z-10'
+                          : 'hover:scale-120'
                       } ${
                         day.level === 0
                           ? 'bg-[var(--chip-bg)]'
                           : day.level === 1
-                          ? 'bg-emerald-800/70'
+                          ? 'bg-emerald-500/25'
                           : day.level === 2
-                          ? 'bg-emerald-600'
+                          ? 'bg-emerald-500/45'
                           : day.level === 3
-                          ? 'bg-emerald-500'
-                          : 'bg-emerald-400'
+                          ? 'bg-emerald-500/70'
+                          : 'bg-[var(--accent-emerald)]'
                       }`}
                       title={`${day.dateStr}: ${day.count}项`}
                     />
@@ -1145,21 +1147,21 @@ export const CalendarReportsView: React.FC<CalendarReportsViewProps> = ({
           </div>
 
           {/* Selected Date List */}
-          <div className="p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-panel)] space-y-2">
-            <div className="flex items-center justify-between text-xs font-mono">
+          <div className="p-3 rounded-[14px] border-[0.5px] border-[var(--border-hairline)] bg-[var(--bg-card)] shadow-[var(--shadow-card)] space-y-2">
+            <div className="flex items-center justify-between text-xs tabular-nums">
               <span className="text-[var(--text-main)] font-semibold">{selectedHeatmapDate}</span>
               <span className="text-[var(--text-faint)]">{selectedHeatmapTasks.length} 任务</span>
             </div>
 
             {/* Cherry Clock subtasks completed on this date */}
             {allCherryStats.cherryByDate[selectedHeatmapDate] && (
-              <div className="p-2 rounded-lg bg-rose-500/10 border border-rose-500/20 space-y-1.5">
-                <div className="flex items-center justify-between text-xs text-rose-400 font-semibold">
-                  <span className="flex items-center gap-1">
-                    <span>🍒</span>
-                    <span>本日收获 {allCherryStats.cherryByDate[selectedHeatmapDate].count} 颗樱桃</span>
+              <div className="p-2 rounded-[10px] bg-[var(--accent-cherry-subtle)] border-[0.5px] border-[var(--accent-cherry)]/20 space-y-1.5">
+                <div className="flex items-center justify-between text-xs text-[var(--accent-cherry)] font-semibold">
+                  <span className="flex items-center gap-1.5">
+                    <CherryIcon size={13} />
+                    <span className="tabular-nums">本日收获 {allCherryStats.cherryByDate[selectedHeatmapDate].count} 颗樱桃</span>
                   </span>
-                  <span className="text-[10px] font-mono text-[var(--text-faint)]">
+                  <span className="text-[10px] tabular-nums text-[var(--text-faint)]">
                     共 {allCherryStats.cherryByDate[selectedHeatmapDate].minutes} 分钟
                   </span>
                 </div>
@@ -1168,11 +1170,11 @@ export const CalendarReportsView: React.FC<CalendarReportsViewProps> = ({
                     <div
                       key={item.subtask.id || idx}
                       onClick={() => setSelectedTask(item.parentTask)}
-                      className="flex items-center justify-between text-[11px] bg-rose-500/5 hover:bg-rose-500/15 border border-rose-500/10 rounded px-2 py-1 cursor-pointer transition-colors"
+                      className="flex items-center justify-between text-[11px] bg-[var(--bg-card)]/60 hover:bg-[var(--bg-card)] border-[0.5px] border-[var(--border-hairline)] rounded-lg px-2 py-1 cursor-pointer transition-colors"
                       title={`点击查看父任务: ${item.parentTask.title}`}
                     >
                       <div className="flex items-center gap-1.5 truncate">
-                        <span className="text-xs">🍒</span>
+                        <CherryIcon size={11} className="text-[var(--accent-cherry)] shrink-0" />
                         <span className="font-medium text-[var(--text-main)] truncate">
                           {item.subtask.title || `专注完成 (${item.subtask.durationMinutes}m)`}
                         </span>
@@ -1180,7 +1182,7 @@ export const CalendarReportsView: React.FC<CalendarReportsViewProps> = ({
                           · {item.parentTask.title}
                         </span>
                       </div>
-                      <span className="text-[10px] text-[var(--text-faint)] font-mono shrink-0 ml-1">
+                      <span className="text-[10px] text-[var(--text-faint)] tabular-nums shrink-0 ml-1">
                         {new Date(item.subtask.completedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                       </span>
                     </div>
@@ -1197,11 +1199,11 @@ export const CalendarReportsView: React.FC<CalendarReportsViewProps> = ({
                   <div
                     key={t.id}
                     onClick={() => setSelectedTask(t)}
-                    className="p-1.5 rounded bg-[var(--chip-bg)] border border-[var(--chip-border)] text-xs flex items-center justify-between cursor-pointer hover:bg-[var(--chip-hover)]"
+                    className="p-1.5 rounded-lg bg-[var(--chip-bg)] border-[0.5px] border-[var(--border-hairline)] text-xs flex items-center justify-between cursor-pointer hover:bg-[var(--chip-hover)]"
                   >
                     <div className="flex items-center gap-1.5 min-w-0">
                       {t.cherrySubtasks && t.cherrySubtasks.length > 0 && (
-                        <span className="text-[11px] select-none">🍒</span>
+                        <CherryIcon size={11} className="text-[var(--accent-cherry)] shrink-0" />
                       )}
                       <span className={`truncate ${t.completed ? 'line-through text-[var(--text-faint)]' : 'text-[var(--text-main)]'}`}>
                         {t.title}
@@ -1216,379 +1218,419 @@ export const CalendarReportsView: React.FC<CalendarReportsViewProps> = ({
       )}
 
       {/* ====================================================================== */}
-      {/* Report Modal Dialog (Requirement 3: 从日历视窗唤起报告弹窗)               */}
+      {/* Report Modal Dialog (Unified iOS Sheet Chrome)                         */}
       {/* ====================================================================== */}
-      {isReportModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
-          <div 
-            className="w-full max-w-xl max-h-[85vh] flex flex-col rounded-2xl border border-[var(--border-medium)] shadow-2xl overflow-hidden text-left"
-            style={{
-              backgroundColor: 'color-mix(in srgb, var(--bg-drawer) 97%, transparent)',
-              backdropFilter: 'blur(36px) saturate(190%)',
-              WebkitBackdropFilter: 'blur(36px) saturate(190%)',
-            }}
+      <AnimatePresence>
+        {isReportModalOpen && (
+          <motion.div
+            variants={BACKDROP_VARIANTS}
+            initial="hidden"
+            animate="visible"
+            exit="exit"
+            onClick={() => setIsReportModalOpen(false)}
+            className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/45 backdrop-blur-md"
           >
-            {/* Modal Header */}
-            <div className="px-4 py-3 border-b border-[var(--border-subtle)] flex items-center justify-between shrink-0 bg-[var(--chip-bg)]/40">
-              <div className="flex items-center gap-2">
-                <span className="w-7 h-7 rounded-lg bg-sky-500/15 border border-sky-500/30 text-sky-400 flex items-center justify-center shadow-xs">
-                  <FileText className="w-3.5 h-3.5 text-sky-400" />
-                </span>
-                <div>
-                  <h3 className="text-xs font-semibold text-[var(--text-main)]">
-                    任务效能与工作报告
-                  </h3>
-                  <p className="text-[10px] text-[var(--text-faint)]">
-                    日报总结、周期报表导出与 AI 智能润色
-                  </p>
+            <motion.div
+              variants={SHEET_VARIANTS}
+              initial="hidden"
+              animate="visible"
+              exit="exit"
+              onClick={e => e.stopPropagation()}
+              className="ios-glass w-full max-w-xl max-h-[85vh] flex flex-col rounded-[22px] border-[0.5px] border-[var(--border-medium)] shadow-[var(--shadow-sheet)] overflow-hidden text-left"
+            >
+              {/* Modal Header */}
+              <div className="h-[52px] px-5 border-b-[0.5px] border-[var(--border-hairline)] flex items-center justify-between shrink-0">
+                <div className="flex items-center gap-2.5">
+                  <span className="w-7 h-7 rounded-lg bg-sky-500/12 border-[0.5px] border-sky-500/25 text-[var(--accent-sky)] flex items-center justify-center">
+                    <FileText className="w-3.5 h-3.5" strokeWidth={1.65} />
+                  </span>
+                  <div>
+                    <h3 className="text-[16px] leading-[22px] font-semibold tracking-[-0.015em] text-[var(--text-main)]">
+                      任务效能与工作报告
+                    </h3>
+                  </div>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => setIsReportModalOpen(false)}
+                  className="w-7 h-7 rounded-full bg-[var(--chip-bg)] hover:bg-[var(--chip-hover)] flex items-center justify-center text-[var(--text-sub)] hover:text-[var(--text-main)] transition-colors cursor-pointer"
+                  title="关闭"
+                >
+                  <X className="w-3.5 h-3.5" strokeWidth={1.65} />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setIsReportModalOpen(false)}
-                className="p-1 rounded-lg text-[var(--text-faint)] hover:text-[var(--text-main)] hover:bg-[var(--chip-bg)] transition-colors cursor-pointer"
-                title="关闭"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
 
-            {/* Modal Body: Scrollable Report Content */}
-            <div className="flex-1 overflow-y-auto p-3 sm:p-4 space-y-3">
-              {/* Toolbar */}
-              <div className="p-2 sm:p-2.5 rounded-xl bg-[var(--chip-bg)] border border-[var(--chip-border)] space-y-2">
-                {/* Row 1: Mode Switcher & Actions */}
-                <div className="flex items-center justify-between gap-1.5 flex-wrap">
-                  <div className="flex items-center gap-0.5 bg-[var(--chip-bg)] p-0.5 rounded-lg border border-[var(--chip-border)]">
-                    <button
-                      type="button"
-                      onClick={() => setReportType('daily')}
-                      className={`px-2.5 py-1 rounded text-xs whitespace-nowrap transition-colors cursor-pointer ${
-                        reportType === 'daily'
-                          ? 'bg-[var(--chip-hover)] text-[var(--text-main)] font-semibold shadow-xs'
-                          : 'text-[var(--text-faint)] hover:text-[var(--text-main)]'
-                      }`}
-                    >
-                      日报
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setReportType('weekly')}
-                      className={`px-2.5 py-1 rounded text-xs whitespace-nowrap transition-colors cursor-pointer ${
-                        reportType === 'weekly'
-                          ? 'bg-[var(--chip-hover)] text-[var(--text-main)] font-semibold shadow-xs'
-                          : 'text-[var(--text-faint)] hover:text-[var(--text-main)]'
-                      }`}
-                    >
-                      周期报表
-                    </button>
+              {/* Modal Body */}
+              <div className="flex-1 overflow-y-auto p-4 space-y-3">
+                {/* Toolbar */}
+                <div className="p-2.5 rounded-[14px] bg-[var(--bg-card)] border-[0.5px] border-[var(--border-hairline)] space-y-2">
+                  {/* Row 1: Mode Switcher & Actions */}
+                  <div className="flex items-center justify-between gap-1.5 flex-wrap">
+                    <div className="flex items-center gap-0.5 bg-[var(--chip-bg)] p-[3px] rounded-lg border-[0.5px] border-[var(--border-hairline)]">
+                      <button
+                        type="button"
+                        onClick={() => setReportType('daily')}
+                        className={`px-2.5 py-1 rounded-md text-xs whitespace-nowrap transition-colors cursor-pointer ${
+                          reportType === 'daily'
+                            ? 'bg-[var(--bg-card)] text-[var(--text-main)] font-semibold shadow-[var(--shadow-card)]'
+                            : 'text-[var(--text-faint)] hover:text-[var(--text-main)]'
+                        }`}
+                      >
+                        日报
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setReportType('weekly')}
+                        className={`px-2.5 py-1 rounded-md text-xs whitespace-nowrap transition-colors cursor-pointer ${
+                          reportType === 'weekly'
+                            ? 'bg-[var(--bg-card)] text-[var(--text-main)] font-semibold shadow-[var(--shadow-card)]'
+                            : 'text-[var(--text-faint)] hover:text-[var(--text-main)]'
+                        }`}
+                      >
+                        周期报表
+                      </button>
+                    </div>
+
+                    {/* Action Buttons */}
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={handleGenerateAiSummary}
+                        disabled={isGeneratingAi}
+                        className="px-2.5 py-1 rounded-lg text-xs bg-indigo-500/12 text-[var(--accent-indigo)] hover:bg-indigo-500/20 border-[0.5px] border-indigo-500/25 whitespace-nowrap flex items-center gap-1 cursor-pointer"
+                      >
+                        <Sparkles className="w-3 h-3" strokeWidth={1.65} />
+                        <span>{isGeneratingAi ? '...' : 'AI总结'}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={handleCopyReport}
+                        className="px-2.5 py-1 rounded-lg text-xs bg-[var(--chip-bg)] hover:bg-[var(--chip-hover)] text-[var(--text-main)] border-[0.5px] border-[var(--border-hairline)] flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                      >
+                        {isCopied ? (
+                          <Check className="w-3 h-3 text-[var(--accent-emerald)]" strokeWidth={1.65} />
+                        ) : (
+                          <Copy className="w-3 h-3" strokeWidth={1.65} />
+                        )}
+                        <span>{isCopied ? '已复制' : '复制'}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={handleExportMarkdown}
+                        className="w-7 h-7 rounded-lg flex items-center justify-center text-[var(--text-sub)] hover:text-[var(--text-main)] bg-[var(--chip-bg)] hover:bg-[var(--chip-hover)] border-[0.5px] border-[var(--border-hairline)] cursor-pointer"
+                        title="导出 .md"
+                      >
+                        <Download className="w-3.5 h-3.5" strokeWidth={1.65} />
+                      </button>
+                    </div>
                   </div>
 
-                  {/* Action Buttons */}
-                  <div className="flex items-center gap-1 shrink-0">
-                    <button
-                      type="button"
-                      onClick={handleGenerateAiSummary}
-                      disabled={isGeneratingAi}
-                      className="px-2 py-1 rounded text-xs bg-purple-500/15 text-purple-300 hover:bg-purple-500/25 border border-purple-500/30 whitespace-nowrap flex items-center gap-1 cursor-pointer"
-                    >
-                      <Sparkles className="w-3 h-3" />
-                      <span>{isGeneratingAi ? '...' : 'AI总结'}</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={handleCopyReport}
-                      className="px-2.5 py-1 rounded text-xs bg-[var(--chip-hover)] text-[var(--text-main)] border border-[var(--border-medium)] flex items-center gap-1 whitespace-nowrap cursor-pointer"
-                    >
-                      {isCopied ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
-                      <span>{isCopied ? '已复制' : '复制'}</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={handleExportMarkdown}
-                      className="w-6 h-6 rounded flex items-center justify-center text-[var(--text-sub)] hover:text-[var(--text-main)] border border-[var(--chip-border)] cursor-pointer"
-                      title="导出 .md"
-                    >
-                      <Download className="w-3 h-3" />
-                    </button>
-                  </div>
-                </div>
-
-                {/* Row 2: Date Selector (Daily date vs Arbitrary Time Range) */}
-                <div className="flex items-center justify-between gap-1.5 pt-1.5 border-t border-[var(--border-subtle)] text-xs">
-                  {reportType === 'daily' ? (
-                    <>
-                      <div className="flex items-center gap-1 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => setReportDate(todayStr)}
-                          className={`px-2 py-0.5 rounded text-[11px] whitespace-nowrap cursor-pointer ${
-                            reportDate === todayStr
-                              ? 'bg-[var(--chip-hover)] text-[var(--text-main)] font-semibold'
-                              : 'text-[var(--text-sub)] hover:text-[var(--text-main)]'
-                          } border border-[var(--chip-border)]`}
-                        >
-                          今天
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const y = new Date();
-                            y.setDate(y.getDate() - 1);
-                            setReportDate(toDateStr(y));
-                          }}
-                          className="px-2 py-0.5 rounded text-[11px] text-[var(--text-sub)] hover:text-[var(--text-main)] border border-[var(--chip-border)] whitespace-nowrap cursor-pointer"
-                        >
-                          昨天
-                        </button>
-                      </div>
-                      <input
-                        aria-label="选择日报日期"
-                        type="date"
-                        value={reportDate}
-                        onChange={e => setReportDate(e.target.value)}
-                        className="h-6 px-1.5 text-xs font-mono rounded bg-[var(--chip-bg)] border border-[var(--chip-border)] text-[var(--text-main)] outline-none"
-                      />
-                    </>
-                  ) : (
-                    /* Requirement 1: Arbitrary date range components */
-                    <div className="w-full flex items-center justify-between gap-1 flex-wrap">
-                      <div className="flex items-center gap-1 shrink-0">
-                        <button
-                          type="button"
-                          onClick={setRangeThisWeek}
-                          className="px-1.5 py-0.5 rounded text-[11px] text-[var(--text-sub)] hover:text-[var(--text-main)] border border-[var(--chip-border)] whitespace-nowrap cursor-pointer"
-                        >
-                          本周
-                        </button>
-                        <button
-                          type="button"
-                          onClick={setRangeLastWeek}
-                          className="px-1.5 py-0.5 rounded text-[11px] text-[var(--text-sub)] hover:text-[var(--text-main)] border border-[var(--chip-border)] whitespace-nowrap cursor-pointer"
-                        >
-                          上周
-                        </button>
-                        <button
-                          type="button"
-                          onClick={setRangeLast7Days}
-                          className="px-1.5 py-0.5 rounded text-[11px] text-[var(--text-sub)] hover:text-[var(--text-main)] border border-[var(--chip-border)] whitespace-nowrap cursor-pointer"
-                        >
-                          近7天
-                        </button>
-                      </div>
-
-                      <div className="flex items-center gap-1 shrink-0">
+                  {/* Row 2: Date Selector */}
+                  <div className="flex items-center justify-between gap-1.5 pt-2 border-t-[0.5px] border-[var(--border-hairline)] text-xs">
+                    {reportType === 'daily' ? (
+                      <>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => setReportDate(todayStr)}
+                            className={`px-2 py-0.5 rounded-md text-[11px] whitespace-nowrap cursor-pointer border-[0.5px] border-[var(--border-hairline)] ${
+                              reportDate === todayStr
+                                ? 'bg-[var(--chip-hover)] text-[var(--text-main)] font-semibold'
+                                : 'text-[var(--text-sub)] hover:text-[var(--text-main)]'
+                            }`}
+                          >
+                            今天
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const y = new Date();
+                              y.setDate(y.getDate() - 1);
+                              setReportDate(toDateStr(y));
+                            }}
+                            className="px-2 py-0.5 rounded-md text-[11px] text-[var(--text-sub)] hover:text-[var(--text-main)] border-[0.5px] border-[var(--border-hairline)] whitespace-nowrap cursor-pointer"
+                          >
+                            昨天
+                          </button>
+                        </div>
                         <input
-                          aria-label="选择起始日期"
+                          aria-label="选择日报日期"
                           type="date"
-                          value={rangeStartDate}
-                          onChange={e => setRangeStartDate(e.target.value)}
-                          className="h-6 px-1 text-[11px] font-mono rounded bg-[var(--chip-bg)] border border-[var(--chip-border)] text-[var(--text-main)] outline-none"
+                          value={reportDate}
+                          onChange={e => setReportDate(e.target.value)}
+                          className="h-6 px-1.5 text-xs tabular-nums rounded-md bg-[var(--chip-bg)] border-[0.5px] border-[var(--border-hairline)] text-[var(--text-main)] outline-none"
                         />
-                        <span className="text-[var(--text-faint)] font-mono">~</span>
-                        <input
-                          aria-label="选择结束日期"
-                          type="date"
-                          value={rangeEndDate}
-                          onChange={e => setRangeEndDate(e.target.value)}
-                          className="h-6 px-1 text-[11px] font-mono rounded bg-[var(--chip-bg)] border border-[var(--chip-border)] text-[var(--text-main)] outline-none"
-                        />
+                      </>
+                    ) : (
+                      <div className="w-full flex items-center justify-between gap-1 flex-wrap">
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={setRangeThisWeek}
+                            className="px-1.5 py-0.5 rounded-md text-[11px] text-[var(--text-sub)] hover:text-[var(--text-main)] border-[0.5px] border-[var(--border-hairline)] whitespace-nowrap cursor-pointer"
+                          >
+                            本周
+                          </button>
+                          <button
+                            type="button"
+                            onClick={setRangeLastWeek}
+                            className="px-1.5 py-0.5 rounded-md text-[11px] text-[var(--text-sub)] hover:text-[var(--text-main)] border-[0.5px] border-[var(--border-hairline)] whitespace-nowrap cursor-pointer"
+                          >
+                            上周
+                          </button>
+                          <button
+                            type="button"
+                            onClick={setRangeLast7Days}
+                            className="px-1.5 py-0.5 rounded-md text-[11px] text-[var(--text-sub)] hover:text-[var(--text-main)] border-[0.5px] border-[var(--border-hairline)] whitespace-nowrap cursor-pointer"
+                          >
+                            近7天
+                          </button>
+                        </div>
+
+                        <div className="flex items-center gap-1 shrink-0">
+                          <input
+                            aria-label="选择起始日期"
+                            type="date"
+                            value={rangeStartDate}
+                            onChange={e => setRangeStartDate(e.target.value)}
+                            className="h-6 px-1 text-[11px] tabular-nums rounded-md bg-[var(--chip-bg)] border-[0.5px] border-[var(--border-hairline)] text-[var(--text-main)] outline-none"
+                          />
+                          <span className="text-[var(--text-faint)] tabular-nums">~</span>
+                          <input
+                            aria-label="选择结束日期"
+                            type="date"
+                            value={rangeEndDate}
+                            onChange={e => setRangeEndDate(e.target.value)}
+                            className="h-6 px-1 text-[11px] tabular-nums rounded-md bg-[var(--chip-bg)] border-[0.5px] border-[var(--border-hairline)] text-[var(--text-main)] outline-none"
+                          />
+                        </div>
                       </div>
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* Formatted Report */}
-              <div className="p-3 sm:p-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-panel)] space-y-3 text-xs">
-                <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-2">
-                  <span className="font-semibold text-sm text-[var(--text-main)] truncate">{reportData.title}</span>
-                  <span className="text-[11px] text-[var(--text-faint)] font-mono shrink-0 ml-1">{reportData.period}</span>
-                </div>
-
-                {aiPolishSummary && (
-                  <div className="p-2 rounded-lg bg-purple-500/10 border border-purple-500/20 text-purple-200 text-xs">
-                    💡 {aiPolishSummary}
+                    )}
                   </div>
-                )}
-
-                {/* Done */}
-                <div className="space-y-1">
-                  <div className="font-semibold text-[var(--text-main)]">已完成 ({reportData.completedList.length})</div>
-                  {reportData.completedList.length === 0 ? (
-                    <div className="text-[var(--text-faint)] pl-2">无</div>
-                  ) : (
-                    <div className="space-y-1 pl-2">
-                      {reportData.completedList.map(t => (
-                        <div key={t.id} className="flex items-center justify-between text-[11px]">
-                          <span className="truncate">• {t.title}</span>
-                          <span className="text-[var(--text-faint)] shrink-0 ml-1">{t.category}</span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
                 </div>
 
-                {/* Pending */}
-                <div className="space-y-1">
-                  <div className="font-semibold text-[var(--text-main)]">进行中 ({reportData.inProgressList.length})</div>
-                  {reportData.inProgressList.length === 0 ? (
-                    <div className="text-[var(--text-faint)] pl-2">无</div>
-                  ) : (
-                    <div className="space-y-1 pl-2">
-                      {reportData.inProgressList.map(t => (
-                        <div key={t.id} className="flex items-center justify-between text-[11px]">
-                          <span className="truncate">• {t.title}</span>
-                          <span className="text-[var(--text-faint)] shrink-0 ml-1">{t.dueDate || t.category}</span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
+                {/* Formatted Report */}
+                <div className="p-3.5 rounded-[14px] border-[0.5px] border-[var(--border-hairline)] bg-[var(--bg-card)] space-y-3 text-xs">
+                  <div className="flex items-center justify-between border-b-[0.5px] border-[var(--border-hairline)] pb-2">
+                    <span className="font-semibold text-sm text-[var(--text-main)] truncate">{reportData.title}</span>
+                    <span className="text-[11px] text-[var(--text-faint)] tabular-nums shrink-0 ml-1">{reportData.period}</span>
+                  </div>
 
-                {/* Planning */}
-                <div className="space-y-1">
-                  <div className="font-semibold text-[var(--text-main)]">规划 ({reportData.upcomingList.length})</div>
-                  {reportData.upcomingList.length === 0 ? (
-                    <div className="text-[var(--text-faint)] pl-2">无</div>
-                  ) : (
-                    <div className="space-y-1 pl-2">
-                      {reportData.upcomingList.map(t => (
-                        <div key={t.id} className="text-[11px] truncate">
-                          • {t.title}
-                        </div>
-                      ))}
+                  {aiPolishSummary && (
+                    <div className="p-2.5 rounded-lg bg-indigo-500/10 border-[0.5px] border-indigo-500/20 text-[var(--text-main)] text-xs flex items-start gap-2">
+                      <Sparkles className="w-3.5 h-3.5 text-[var(--accent-indigo)] shrink-0 mt-0.5" strokeWidth={1.65} />
+                      <span>{aiPolishSummary}</span>
                     </div>
                   )}
+
+                  {/* Done */}
+                  <div className="space-y-1">
+                    <div className="font-semibold text-[var(--text-main)] tabular-nums">已完成 ({reportData.completedList.length})</div>
+                    {reportData.completedList.length === 0 ? (
+                      <div className="text-[var(--text-faint)] pl-2">无</div>
+                    ) : (
+                      <div className="space-y-1 pl-2">
+                        {reportData.completedList.map(t => (
+                          <div key={t.id} className="flex items-center justify-between text-[11px]">
+                            <span className="truncate">• {t.title}</span>
+                            <span className="text-[var(--text-faint)] shrink-0 ml-1">{t.category}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Pending */}
+                  <div className="space-y-1">
+                    <div className="font-semibold text-[var(--text-main)] tabular-nums">进行中 ({reportData.inProgressList.length})</div>
+                    {reportData.inProgressList.length === 0 ? (
+                      <div className="text-[var(--text-faint)] pl-2">无</div>
+                    ) : (
+                      <div className="space-y-1 pl-2">
+                        {reportData.inProgressList.map(t => (
+                          <div key={t.id} className="flex items-center justify-between text-[11px]">
+                            <span className="truncate">• {t.title}</span>
+                            <span className="text-[var(--text-faint)] shrink-0 ml-1 tabular-nums">{t.dueDate || t.category}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Planning */}
+                  <div className="space-y-1">
+                    <div className="font-semibold text-[var(--text-main)] tabular-nums">规划 ({reportData.upcomingList.length})</div>
+                    {reportData.upcomingList.length === 0 ? (
+                      <div className="text-[var(--text-faint)] pl-2">无</div>
+                    ) : (
+                      <div className="space-y-1 pl-2">
+                        {reportData.upcomingList.map(t => (
+                          <div key={t.id} className="text-[11px] truncate">
+                            • {t.title}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
-            </div>
-          </div>
-        </div>
-      )}
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Task Read-Only Detail Modal */}
-      {selectedTask && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-black/60 backdrop-blur-sm">
-          <div className="w-full max-w-sm rounded-xl border border-[var(--border-medium)] p-4 space-y-3 bg-[var(--bg-panel)] shadow-xl">
-            <div className="flex items-center justify-between pb-1 border-b border-[var(--border-subtle)]">
-              <div className="flex items-center gap-1.5">
-                <span className="px-2 py-0.5 rounded text-[10px] font-medium bg-blue-500/15 text-blue-400 border border-blue-500/25">
+      <AnimatePresence>
+        {selectedTask && (
+          <motion.div
+            variants={BACKDROP_VARIANTS}
+            initial="hidden"
+            animate="visible"
+            exit="exit"
+            onClick={() => setSelectedTask(null)}
+            className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-black/45 backdrop-blur-md"
+          >
+            <motion.div
+              variants={SHEET_VARIANTS}
+              initial="hidden"
+              animate="visible"
+              exit="exit"
+              onClick={e => e.stopPropagation()}
+              className="ios-glass w-full max-w-sm rounded-[22px] border-[0.5px] border-[var(--border-medium)] p-4 space-y-3 shadow-[var(--shadow-sheet)]"
+            >
+              <div className="flex items-center justify-between pb-2 border-b-[0.5px] border-[var(--border-hairline)]">
+                <span className="px-2 py-0.5 rounded-md text-[10px] font-medium bg-indigo-500/12 text-[var(--accent-indigo)] border-[0.5px] border-indigo-500/25">
                   {selectedTask.category}
                 </span>
+                <button
+                  type="button"
+                  onClick={() => setSelectedTask(null)}
+                  className="w-7 h-7 rounded-full bg-[var(--chip-bg)] hover:bg-[var(--chip-hover)] flex items-center justify-center text-[var(--text-sub)] hover:text-[var(--text-main)] cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" strokeWidth={1.65} />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setSelectedTask(null)}
-                className="w-6 h-6 rounded flex items-center justify-center text-[var(--text-sub)] hover:text-[var(--text-main)]"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
 
-            <div className="text-sm font-semibold text-[var(--text-main)] leading-snug">
-              {selectedTask.title}
-            </div>
+              <div className="text-[14.5px] font-medium text-[var(--text-main)] leading-snug">
+                {selectedTask.title}
+              </div>
 
-            <div className="p-2 rounded-lg bg-[var(--chip-bg)] space-y-1 text-xs text-[var(--text-sub)]">
-              <div className="flex justify-between">
-                <span>截止:</span>
-                <span className="font-mono text-[var(--text-main)]">{selectedTask.dueDate || '未设'}</span>
-              </div>
-              <div className="flex justify-between">
-                <span>创建:</span>
-                <span className="font-mono text-[var(--text-main)]">{toDateStr(new Date(selectedTask.createdAt))}</span>
-              </div>
-              <div className="flex justify-between">
-                <span>状态:</span>
-                <span className={selectedTask.completed ? 'text-emerald-400' : 'text-blue-400'}>
-                  {selectedTask.completed ? '已完成' : '待办'}
-                </span>
-              </div>
-            </div>
-
-            {selectedTask.tags.length > 0 && (
-              <div className="flex flex-wrap gap-1">
-                {selectedTask.tags.map(tag => (
-                  <span key={tag} className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--tag-bg)] text-[var(--tag-text)]">
-                    #{tag}
-                  </span>
-                ))}
-              </div>
-            )}
-
-            {/* Cherry Clock subtasks summary */}
-            {selectedTask.cherrySubtasks && selectedTask.cherrySubtasks.length > 0 && (
-              <div className="p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/20 space-y-1.5">
-                <div className="flex items-center justify-between text-xs text-rose-400 font-semibold">
-                  <span className="flex items-center gap-1">
-                    <span>🍒</span>
-                    <span>樱桃专注记录 ({selectedTask.cherrySubtasks.length}次)</span>
-                  </span>
-                  <span className="text-[10px] font-mono text-[var(--text-faint)]">
-                    累计 {selectedTask.cherrySubtasks.reduce((sum, c) => sum + (c.durationMinutes || 25), 0)} 分钟
+              <div className="p-2.5 rounded-[12px] bg-[var(--chip-bg)] border-[0.5px] border-[var(--border-hairline)] space-y-1 text-xs text-[var(--text-sub)]">
+                <div className="flex justify-between">
+                  <span>截止:</span>
+                  <span className="tabular-nums text-[var(--text-main)]">{selectedTask.dueDate || '未设'}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>创建:</span>
+                  <span className="tabular-nums text-[var(--text-main)]">{toDateStr(new Date(selectedTask.createdAt))}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>状态:</span>
+                  <span className={selectedTask.completed ? 'text-[var(--accent-emerald)]' : 'text-[var(--accent-indigo)]'}>
+                    {selectedTask.completed ? '已完成' : '待办'}
                   </span>
                 </div>
-                <div className="space-y-1 max-h-28 overflow-y-auto">
-                  {selectedTask.cherrySubtasks.map((cherry, idx) => (
-                    <div
-                      key={cherry.id || idx}
-                      className="flex items-center justify-between text-[10px] bg-rose-500/5 border border-rose-500/10 rounded px-2 py-0.5"
-                    >
-                      <div className="flex items-center gap-1 text-[var(--text-main)]">
-                        <span>🍒</span>
-                        <span>{cherry.title || `专注完成 (${cherry.durationMinutes}m)`}</span>
-                      </div>
-                      <span className="text-[9px] text-[var(--text-faint)] font-mono">
-                        {new Date(cherry.completedAt).toLocaleDateString([], { month: 'numeric', day: 'numeric' })}{' '}
-                        {new Date(cherry.completedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                      </span>
-                    </div>
+              </div>
+
+              {selectedTask.tags.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {selectedTask.tags.map(tag => (
+                    <span key={tag} className="text-[11px] text-[var(--text-sub)]">
+                      #{tag}
+                    </span>
                   ))}
                 </div>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
+              )}
+
+              {/* Cherry Clock subtasks summary */}
+              {selectedTask.cherrySubtasks && selectedTask.cherrySubtasks.length > 0 && (
+                <div className="p-2.5 rounded-[12px] bg-[var(--accent-cherry-subtle)] border-[0.5px] border-[var(--accent-cherry)]/20 space-y-1.5">
+                  <div className="flex items-center justify-between text-xs text-[var(--accent-cherry)] font-semibold">
+                    <span className="flex items-center gap-1.5">
+                      <CherryIcon size={13} />
+                      <span className="tabular-nums">樱桃专注记录 ({selectedTask.cherrySubtasks.length}次)</span>
+                    </span>
+                    <span className="text-[10px] tabular-nums text-[var(--text-faint)]">
+                      累计 {selectedTask.cherrySubtasks.reduce((sum, c) => sum + (c.durationMinutes || 25), 0)} 分钟
+                    </span>
+                  </div>
+                  <div className="space-y-1 max-h-28 overflow-y-auto">
+                    {selectedTask.cherrySubtasks.map((cherry, idx) => (
+                      <div
+                        key={cherry.id || idx}
+                        className="flex items-center justify-between text-[10px] bg-[var(--bg-card)]/60 border-[0.5px] border-[var(--border-hairline)] rounded-md px-2 py-1"
+                      >
+                        <div className="flex items-center gap-1.5 text-[var(--text-main)]">
+                          <CherryIcon size={10} className="text-[var(--accent-cherry)]" />
+                          <span>{cherry.title || `专注完成 (${cherry.durationMinutes}m)`}</span>
+                        </div>
+                        <span className="text-[9px] text-[var(--text-faint)] tabular-nums">
+                          {new Date(cherry.completedAt).toLocaleDateString([], { month: 'numeric', day: 'numeric' })}{' '}
+                          {new Date(cherry.completedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Overflow Day Tasks Modal */}
-      {dayTasksModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-black/60 backdrop-blur-sm">
-          <div className="w-full max-w-xs rounded-xl border border-[var(--border-medium)] p-3 space-y-2 bg-[var(--bg-panel)] shadow-xl">
-            <div className="flex items-center justify-between pb-1 border-b border-[var(--border-subtle)]">
-              <span className="text-xs font-mono font-semibold text-[var(--text-main)]">
-                {dayTasksModal.date} ({dayTasksModal.tasks.length})
-              </span>
-              <button
-                type="button"
-                onClick={() => setDayTasksModal(null)}
-                className="w-5 h-5 rounded flex items-center justify-center text-[var(--text-sub)]"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
-            <div className="max-h-48 overflow-y-auto space-y-1">
-              {dayTasksModal.tasks.map(t => (
-                <div
-                  key={t.id}
-                  onClick={() => {
-                    setDayTasksModal(null);
-                    setSelectedTask(t);
-                  }}
-                  className="p-1.5 rounded bg-[var(--chip-bg)] text-xs flex items-center justify-between cursor-pointer hover:bg-[var(--chip-hover)]"
+      <AnimatePresence>
+        {dayTasksModal && (
+          <motion.div
+            variants={BACKDROP_VARIANTS}
+            initial="hidden"
+            animate="visible"
+            exit="exit"
+            onClick={() => setDayTasksModal(null)}
+            className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-black/45 backdrop-blur-md"
+          >
+            <motion.div
+              variants={SHEET_VARIANTS}
+              initial="hidden"
+              animate="visible"
+              exit="exit"
+              onClick={e => e.stopPropagation()}
+              className="ios-glass w-full max-w-xs rounded-[22px] border-[0.5px] border-[var(--border-medium)] p-4 space-y-2.5 shadow-[var(--shadow-sheet)]"
+            >
+              <div className="flex items-center justify-between pb-2 border-b-[0.5px] border-[var(--border-hairline)]">
+                <span className="text-xs tabular-nums font-semibold text-[var(--text-main)]">
+                  {dayTasksModal.date} ({dayTasksModal.tasks.length})
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setDayTasksModal(null)}
+                  className="w-7 h-7 rounded-full bg-[var(--chip-bg)] hover:bg-[var(--chip-hover)] flex items-center justify-center text-[var(--text-sub)] cursor-pointer"
                 >
-                  <span className={`truncate ${t.completed ? 'line-through text-[var(--text-faint)]' : 'text-[var(--text-main)]'}`}>
-                    {t.title}
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
+                  <X className="w-3.5 h-3.5" strokeWidth={1.65} />
+                </button>
+              </div>
+              <div className="max-h-48 overflow-y-auto space-y-1">
+                {dayTasksModal.tasks.map(t => (
+                  <div
+                    key={t.id}
+                    onClick={() => {
+                      setDayTasksModal(null);
+                      setSelectedTask(t);
+                    }}
+                    className="p-2 rounded-lg bg-[var(--chip-bg)] border-[0.5px] border-[var(--border-hairline)] text-xs flex items-center justify-between cursor-pointer hover:bg-[var(--chip-hover)]"
+                  >
+                    <span className={`truncate ${t.completed ? 'line-through text-[var(--text-faint)]' : 'text-[var(--text-main)]'}`}>
+                      {t.title}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 };

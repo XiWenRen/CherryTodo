@@ -2,205 +2,276 @@
 
 :root,
 [data-theme="obsidian"] {
-  --bg-app: #0a0c10;
-  --bg-page: #0a0c10;
-  --bg-panel: rgba(18, 22, 30, 0.92);
-  --bg-card: rgba(24, 29, 40, 0.75);
-  --bg-card-hover: rgba(30, 36, 50, 0.9);
-  --bg-input: rgba(14, 17, 24, 0.95);
-  --bg-drawer: #0e1117;
-  --border-subtle: rgba(255, 255, 255, 0.08);
-  --border-medium: rgba(255, 255, 255, 0.14);
-  --border-hover: rgba(255, 255, 255, 0.22);
-  --text-main: #f3f4f6;
-  --text-sub: #9ca3af;
-  --text-faint: #6b7280;
-  --accent-bg: #ffffff;
-  --accent-fg: #0a0c10;
-  --chip-bg: rgba(255, 255, 255, 0.06);
+  --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', sans-serif;
+  --font-mono: 'SF Mono', 'JetBrains Mono', ui-monospace, monospace;
+
+  /* iOS Dark Grouped Surfaces */
+  --bg-app: #000000;
+  --bg-page: var(--bg-app);
+  --bg-main: var(--bg-app);
+  --bg-canvas-elevated: #0A0A0C;
+  --bg-panel: rgba(28, 28, 30, 0.78);
+  --bg-card: #1C1C1E;
+  --bg-card-hover: #242426;
+  --bg-input: rgba(44, 44, 46, 0.72);
+  --bg-drawer: #121214;
+
+  /* Hairline Borders */
+  --border-hairline: rgba(255, 255, 255, 0.09);
+  --border-subtle: var(--border-hairline);
+  --border-medium: rgba(255, 255, 255, 0.15);
+  --border-hover: rgba(255, 255, 255, 0.24);
+
+  /* Typography */
+  --text-main: #F5F5F7;
+  --text-sub: #A1A1A6;
+  --text-faint: #6E6E73;
+
+  /* Monochrome & Chip Controls */
+  --accent-bg: #FFFFFF;
+  --accent-fg: #000000;
+  --chip-bg: rgba(255, 255, 255, 0.07);
   --chip-border: rgba(255, 255, 255, 0.09);
   --chip-hover: rgba(255, 255, 255, 0.12);
   --tag-bg: rgba(255, 255, 255, 0.05);
   --tag-border: rgba(255, 255, 255, 0.09);
-  --tag-text: #9ca3af;
+  --tag-text: #A1A1A6;
   --scrollbar-thumb: rgba(255, 255, 255, 0.14);
-  --panel-shadow: 0 20px 50px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+
+  /* Layered Ambient Shadows */
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.45), inset 0 0.5px 0 rgba(255, 255, 255, 0.06);
+  --shadow-sheet: 0 24px 64px rgba(0, 0, 0, 0.65), 0 4px 16px rgba(0, 0, 0, 0.35), inset 0 0.5px 0 rgba(255, 255, 255, 0.08);
+  --panel-shadow: var(--shadow-sheet);
+
+  /* Primary Buttons */
   --btn-primary-bg: rgba(255, 255, 255, 0.12);
-  --btn-primary-fg: #f3f4f6;
+  --btn-primary-fg: #F5F5F7;
   --btn-primary-border: rgba(255, 255, 255, 0.18);
   --btn-primary-hover: rgba(255, 255, 255, 0.18);
   --btn-primary-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
   --btn-primary-tint: rgba(255, 255, 255, 0.06);
   --btn-primary-tint-border: rgba(255, 255, 255, 0.12);
-  --btn-primary-tint-text: #e5e7eb;
+  --btn-primary-tint-text: #E5E7EB;
 
-  /* Cherry Brand Tokens & Dock Theme Adaptation */
-  --bg-main: #0a0c10;
-  --cherry-red: #f43f5e;
-  --cherry-red-hover: #e11d48;
-  --cherry-red-subtle: rgba(244, 63, 94, 0.12);
+  /* Semantic iOS System Accents */
+  --accent-cherry: #FF3B5C;
+  --accent-cherry-subtle: rgba(255, 59, 92, 0.14);
+  --accent-indigo: #5E5CE6;
+  --accent-emerald: #30D158;
+  --accent-amber: #FF9F0A;
+  --accent-sky: #64D2FF;
+
+  /* Legacy Brand & Dock Compatibility */
+  --cherry-red: var(--accent-cherry);
+  --cherry-red-hover: #FF2D55;
+  --cherry-red-subtle: var(--accent-cherry-subtle);
   --dock-ambient-gradient: linear-gradient(to top, rgba(0, 0, 0, 0.98) 0%, rgba(0, 0, 0, 0.82) 24%, rgba(0, 0, 0, 0.46) 55%, transparent 100%);
-  --dock-pedestal-delete: radial-gradient(ellipse 65% 55% at 50% 90%, rgba(244, 63, 94, 0.35) 0%, transparent 72%);
-  --dock-pedestal-defer: radial-gradient(ellipse 65% 55% at 50% 90%, rgba(245, 158, 11, 0.35) 0%, transparent 72%);
-  --dock-pedestal-complete: radial-gradient(ellipse 65% 55% at 50% 90%, rgba(16, 185, 129, 0.38) 0%, transparent 72%);
+  --dock-pedestal-delete: radial-gradient(ellipse 65% 55% at 50% 90%, rgba(255, 59, 92, 0.35) 0%, transparent 72%);
+  --dock-pedestal-defer: radial-gradient(ellipse 65% 55% at 50% 90%, rgba(255, 159, 10, 0.35) 0%, transparent 72%);
+  --dock-pedestal-complete: radial-gradient(ellipse 65% 55% at 50% 90%, rgba(48, 209, 88, 0.38) 0%, transparent 72%);
   --dock-badge-bg: rgba(0, 0, 0, 0.52);
-  --dock-bubble-bg: rgba(14, 17, 24, 0.96);
-  --dock-bubble-text: #f3f4f6;
+  --dock-bubble-bg: rgba(18, 18, 20, 0.96);
+  --dock-bubble-text: #F5F5F7;
 }
 
 [data-theme="paper"] {
-  --bg-app: #f1f3f7;
-  --bg-page: #f1f3f7;
-  --bg-panel: rgba(255, 255, 255, 0.96);
-  --bg-card: #ffffff;
-  --bg-card-hover: #f8fafc;
-  --bg-input: #ffffff;
-  --bg-drawer: #ffffff;
-  --border-subtle: rgba(0, 0, 0, 0.08);
-  --border-medium: rgba(0, 0, 0, 0.13);
-  --border-hover: rgba(0, 0, 0, 0.2);
-  --text-main: #0f172a;
-  --text-sub: #475569;
-  --text-faint: #94a3b8;
-  --accent-bg: #0f172a;
-  --accent-fg: #ffffff;
-  --chip-bg: rgba(0, 0, 0, 0.04);
-  --chip-border: rgba(0, 0, 0, 0.08);
-  --chip-hover: rgba(0, 0, 0, 0.08);
-  --tag-bg: rgba(0, 0, 0, 0.03);
-  --tag-border: rgba(0, 0, 0, 0.07);
-  --tag-text: #64748b;
-  --scrollbar-thumb: rgba(0, 0, 0, 0.16);
-  --panel-shadow: 0 18px 40px rgba(15, 23, 42, 0.07), 0 2px 8px rgba(15, 23, 42, 0.03);
-  --btn-primary-bg: rgba(15, 23, 42, 0.06);
-  --btn-primary-fg: #0f172a;
-  --btn-primary-border: rgba(15, 23, 42, 0.13);
-  --btn-primary-hover: rgba(15, 23, 42, 0.1);
-  --btn-primary-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
-  --btn-primary-tint: rgba(15, 23, 42, 0.04);
-  --btn-primary-tint-border: rgba(15, 23, 42, 0.09);
-  --btn-primary-tint-text: #334155;
+  --bg-app: #F2F2F7;
+  --bg-page: var(--bg-app);
+  --bg-main: var(--bg-app);
+  --bg-canvas-elevated: #F2F2F7;
+  --bg-panel: rgba(255, 255, 255, 0.82);
+  --bg-card: #FFFFFF;
+  --bg-card-hover: #F9F9FB;
+  --bg-input: rgba(255, 255, 255, 0.92);
+  --bg-drawer: #F9F9FB;
 
-  /* Cherry Brand Tokens & Dock Theme Adaptation */
-  --bg-main: #f1f3f7;
-  --cherry-red: #e11d48;
-  --cherry-red-hover: #be123c;
-  --cherry-red-subtle: rgba(225, 29, 72, 0.08);
+  --border-hairline: rgba(60, 60, 67, 0.12);
+  --border-subtle: var(--border-hairline);
+  --border-medium: rgba(60, 60, 67, 0.18);
+  --border-hover: rgba(60, 60, 67, 0.28);
+
+  --text-main: #1C1C1E;
+  --text-sub: #636366;
+  --text-faint: #AEAEB2;
+
+  --accent-bg: #1C1C1E;
+  --accent-fg: #FFFFFF;
+  --chip-bg: rgba(118, 118, 128, 0.10);
+  --chip-border: rgba(60, 60, 67, 0.10);
+  --chip-hover: rgba(118, 118, 128, 0.16);
+  --tag-bg: rgba(118, 118, 128, 0.06);
+  --tag-border: rgba(60, 60, 67, 0.09);
+  --tag-text: #636366;
+  --scrollbar-thumb: rgba(60, 60, 67, 0.18);
+
+  --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.04), 0 1px 2px rgba(0, 0, 0, 0.02);
+  --shadow-sheet: 0 20px 50px rgba(15, 23, 42, 0.10), 0 4px 12px rgba(15, 23, 42, 0.05);
+  --panel-shadow: var(--shadow-sheet);
+
+  --btn-primary-bg: rgba(28, 28, 30, 0.06);
+  --btn-primary-fg: #1C1C1E;
+  --btn-primary-border: rgba(60, 60, 67, 0.14);
+  --btn-primary-hover: rgba(28, 28, 30, 0.10);
+  --btn-primary-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+  --btn-primary-tint: rgba(28, 28, 30, 0.04);
+  --btn-primary-tint-border: rgba(60, 60, 67, 0.10);
+  --btn-primary-tint-text: #3A3A3C;
+
+  --accent-cherry: #E11D48;
+  --accent-cherry-subtle: rgba(225, 29, 72, 0.09);
+  --accent-indigo: #5856D6;
+  --accent-emerald: #10B981;
+  --accent-amber: #D97706;
+  --accent-sky: #0284C7;
+
+  --cherry-red: var(--accent-cherry);
+  --cherry-red-hover: #BE123C;
+  --cherry-red-subtle: var(--accent-cherry-subtle);
   --dock-ambient-gradient: linear-gradient(to top, rgba(15, 23, 42, 0.35) 0%, rgba(15, 23, 42, 0.20) 24%, rgba(15, 23, 42, 0.06) 55%, transparent 100%);
-  --dock-pedestal-delete: radial-gradient(ellipse 65% 55% at 50% 90%, rgba(244, 63, 94, 0.18) 0%, transparent 72%);
-  --dock-pedestal-defer: radial-gradient(ellipse 65% 55% at 50% 90%, rgba(245, 158, 11, 0.18) 0%, transparent 72%);
-  --dock-pedestal-complete: radial-gradient(ellipse 65% 55% at 50% 90%, rgba(16, 185, 129, 0.2) 0%, transparent 72%);
+  --dock-pedestal-delete: radial-gradient(ellipse 65% 55% at 50% 90%, rgba(225, 29, 72, 0.18) 0%, transparent 72%);
+  --dock-pedestal-defer: radial-gradient(ellipse 65% 55% at 50% 90%, rgba(217, 119, 6, 0.18) 0%, transparent 72%);
+  --dock-pedestal-complete: radial-gradient(ellipse 65% 55% at 50% 90%, rgba(16, 185, 129, 0.20) 0%, transparent 72%);
   --dock-badge-bg: rgba(255, 255, 255, 0.88);
   --dock-bubble-bg: rgba(255, 255, 255, 0.98);
-  --dock-bubble-text: #0f172a;
+  --dock-bubble-text: #1C1C1E;
 }
 
 [data-theme="sand"] {
-  --bg-app: #f4eee2;
-  --bg-page: #f4eee2;
-  --bg-panel: rgba(252, 249, 242, 0.96);
-  --bg-card: #fffefb;
-  --bg-card-hover: #f7f2e7;
-  --bg-input: #fffefb;
-  --bg-drawer: #faf6ee;
-  --border-subtle: rgba(120, 113, 108, 0.11);
-  --border-medium: rgba(120, 113, 108, 0.18);
-  --border-hover: rgba(120, 113, 108, 0.25);
-  --text-main: #292524;
-  --text-sub: #57534e;
-  --text-faint: #8d857e;
-  --accent-bg: #44403c;
-  --accent-fg: #faf8f5;
-  --chip-bg: rgba(120, 113, 108, 0.06);
-  --chip-border: rgba(120, 113, 108, 0.11);
-  --chip-hover: rgba(120, 113, 108, 0.11);
-  --tag-bg: rgba(120, 113, 108, 0.05);
-  --tag-border: rgba(120, 113, 108, 0.1);
-  --tag-text: #78716c;
-  --scrollbar-thumb: rgba(120, 113, 108, 0.18);
-  --panel-shadow: 0 18px 40px rgba(68, 64, 60, 0.08), 0 2px 8px rgba(68, 64, 60, 0.04);
-  --btn-primary-bg: rgba(68, 64, 60, 0.07);
-  --btn-primary-fg: #292524;
-  --btn-primary-border: rgba(68, 64, 60, 0.15);
-  --btn-primary-hover: rgba(68, 64, 60, 0.12);
-  --btn-primary-shadow: 0 1px 3px rgba(68, 64, 60, 0.04);
-  --btn-primary-tint: rgba(68, 64, 60, 0.04);
-  --btn-primary-tint-border: rgba(68, 64, 60, 0.1);
-  --btn-primary-tint-text: #44403c;
+  --bg-app: #F5F0E6;
+  --bg-page: var(--bg-app);
+  --bg-main: var(--bg-app);
+  --bg-canvas-elevated: #EFE9DC;
+  --bg-panel: rgba(255, 253, 249, 0.84);
+  --bg-card: #FFFDF9;
+  --bg-card-hover: #FBF8F1;
+  --bg-input: rgba(255, 253, 249, 0.94);
+  --bg-drawer: #FAF6EC;
 
-  /* Cherry Brand Tokens & Dock Theme Adaptation */
-  --bg-main: #f4eee2;
-  --cherry-red: #e11d48;
-  --cherry-red-hover: #be123c;
-  --cherry-red-subtle: rgba(225, 29, 72, 0.08);
-  --dock-ambient-gradient: linear-gradient(to top, rgba(68, 64, 60, 0.38) 0%, rgba(68, 64, 60, 0.22) 24%, rgba(68, 64, 60, 0.07) 55%, transparent 100%);
-  --dock-pedestal-delete: radial-gradient(ellipse 65% 55% at 50% 90%, rgba(244, 63, 94, 0.18) 0%, transparent 72%);
-  --dock-pedestal-defer: radial-gradient(ellipse 65% 55% at 50% 90%, rgba(245, 158, 11, 0.18) 0%, transparent 72%);
-  --dock-pedestal-complete: radial-gradient(ellipse 65% 55% at 50% 90%, rgba(16, 185, 129, 0.2) 0%, transparent 72%);
-  --dock-badge-bg: rgba(254, 252, 248, 0.88);
-  --dock-bubble-bg: rgba(252, 249, 242, 0.98);
-  --dock-bubble-text: #292524;
+  --border-hairline: rgba(120, 108, 92, 0.14);
+  --border-subtle: var(--border-hairline);
+  --border-medium: rgba(120, 108, 92, 0.22);
+  --border-hover: rgba(120, 108, 92, 0.30);
+
+  --text-main: #2C2621;
+  --text-sub: #6B6258;
+  --text-faint: #9C9286;
+
+  --accent-bg: #2C2621;
+  --accent-fg: #FFFDF9;
+  --chip-bg: rgba(120, 108, 92, 0.08);
+  --chip-border: rgba(120, 108, 92, 0.12);
+  --chip-hover: rgba(120, 108, 92, 0.14);
+  --tag-bg: rgba(120, 108, 92, 0.06);
+  --tag-border: rgba(120, 108, 92, 0.11);
+  --tag-text: #6B6258;
+  --scrollbar-thumb: rgba(120, 108, 92, 0.20);
+
+  --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.04), 0 1px 2px rgba(0, 0, 0, 0.02);
+  --shadow-sheet: 0 20px 50px rgba(15, 23, 42, 0.10), 0 4px 12px rgba(15, 23, 42, 0.05);
+  --panel-shadow: var(--shadow-sheet);
+
+  --btn-primary-bg: rgba(44, 38, 33, 0.07);
+  --btn-primary-fg: #2C2621;
+  --btn-primary-border: rgba(120, 108, 92, 0.18);
+  --btn-primary-hover: rgba(44, 38, 33, 0.12);
+  --btn-primary-shadow: 0 1px 3px rgba(44, 38, 33, 0.04);
+  --btn-primary-tint: rgba(44, 38, 33, 0.04);
+  --btn-primary-tint-border: rgba(120, 108, 92, 0.12);
+  --btn-primary-tint-text: #4A423A;
+
+  --accent-cherry: #E11D48;
+  --accent-cherry-subtle: rgba(225, 29, 72, 0.09);
+  --accent-indigo: #5856D6;
+  --accent-emerald: #10B981;
+  --accent-amber: #D97706;
+  --accent-sky: #0284C7;
+
+  --cherry-red: var(--accent-cherry);
+  --cherry-red-hover: #BE123C;
+  --cherry-red-subtle: var(--accent-cherry-subtle);
+  --dock-ambient-gradient: linear-gradient(to top, rgba(44, 38, 33, 0.38) 0%, rgba(44, 38, 33, 0.22) 24%, rgba(44, 38, 33, 0.07) 55%, transparent 100%);
+  --dock-pedestal-delete: radial-gradient(ellipse 65% 55% at 50% 90%, rgba(225, 29, 72, 0.18) 0%, transparent 72%);
+  --dock-pedestal-defer: radial-gradient(ellipse 65% 55% at 50% 90%, rgba(217, 119, 6, 0.18) 0%, transparent 72%);
+  --dock-pedestal-complete: radial-gradient(ellipse 65% 55% at 50% 90%, rgba(16, 185, 129, 0.20) 0%, transparent 72%);
+  --dock-badge-bg: rgba(255, 253, 249, 0.88);
+  --dock-bubble-bg: rgba(255, 253, 249, 0.98);
+  --dock-bubble-text: #2C2621;
 }
 
 [data-theme="mist"] {
-  --bg-app: #e5ebf2;
-  --bg-page: #e5ebf2;
-  --bg-panel: rgba(246, 249, 252, 0.96);
-  --bg-card: #ffffff;
-  --bg-card-hover: #eff4f9;
-  --bg-input: #ffffff;
-  --bg-drawer: #f1f6fa;
-  --border-subtle: rgba(71, 85, 105, 0.1);
-  --border-medium: rgba(71, 85, 105, 0.16);
-  --border-hover: rgba(71, 85, 105, 0.24);
-  --text-main: #0f172a;
+  --bg-app: #EAEFF5;
+  --bg-page: var(--bg-app);
+  --bg-main: var(--bg-app);
+  --bg-canvas-elevated: #E3E9F0;
+  --bg-panel: rgba(255, 255, 255, 0.82);
+  --bg-card: #FFFFFF;
+  --bg-card-hover: #F7FAFC;
+  --bg-input: rgba(255, 255, 255, 0.92);
+  --bg-drawer: #F4F7FA;
+
+  --border-hairline: rgba(71, 85, 105, 0.13);
+  --border-subtle: var(--border-hairline);
+  --border-medium: rgba(71, 85, 105, 0.20);
+  --border-hover: rgba(71, 85, 105, 0.28);
+
+  --text-main: #0F172A;
   --text-sub: #475569;
-  --text-faint: #94a3b8;
-  --accent-bg: #1e293b;
-  --accent-fg: #f8fafc;
-  --chip-bg: rgba(71, 85, 105, 0.06);
-  --chip-border: rgba(71, 85, 105, 0.1);
-  --chip-hover: rgba(71, 85, 105, 0.1);
-  --tag-bg: rgba(71, 85, 105, 0.05);
-  --tag-border: rgba(71, 85, 105, 0.1);
-  --tag-text: #64748b;
+  --text-faint: #94A3B8;
+
+  --accent-bg: #1E293B;
+  --accent-fg: #FFFFFF;
+  --chip-bg: rgba(100, 116, 139, 0.09);
+  --chip-border: rgba(71, 85, 105, 0.12);
+  --chip-hover: rgba(100, 116, 139, 0.15);
+  --tag-bg: rgba(100, 116, 139, 0.06);
+  --tag-border: rgba(71, 85, 105, 0.11);
+  --tag-text: #475569;
   --scrollbar-thumb: rgba(71, 85, 105, 0.18);
-  --panel-shadow: 0 18px 40px rgba(30, 41, 59, 0.08), 0 2px 8px rgba(30, 41, 59, 0.04);
+
+  --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.04), 0 1px 2px rgba(0, 0, 0, 0.02);
+  --shadow-sheet: 0 20px 50px rgba(15, 23, 42, 0.10), 0 4px 12px rgba(15, 23, 42, 0.05);
+  --panel-shadow: var(--shadow-sheet);
+
   --btn-primary-bg: rgba(30, 41, 59, 0.07);
-  --btn-primary-fg: #0f172a;
-  --btn-primary-border: rgba(30, 41, 59, 0.14);
+  --btn-primary-fg: #0F172A;
+  --btn-primary-border: rgba(71, 85, 105, 0.16);
   --btn-primary-hover: rgba(30, 41, 59, 0.12);
   --btn-primary-shadow: 0 1px 3px rgba(30, 41, 59, 0.04);
   --btn-primary-tint: rgba(30, 41, 59, 0.04);
-  --btn-primary-tint-border: rgba(30, 41, 59, 0.1);
+  --btn-primary-tint-border: rgba(71, 85, 105, 0.11);
   --btn-primary-tint-text: #334155;
 
-  /* Cherry Brand Tokens & Dock Theme Adaptation */
-  --bg-main: #e5ebf2;
-  --cherry-red: #e11d48;
-  --cherry-red-hover: #be123c;
-  --cherry-red-subtle: rgba(225, 29, 72, 0.08);
+  --accent-cherry: #E11D48;
+  --accent-cherry-subtle: rgba(225, 29, 72, 0.09);
+  --accent-indigo: #5856D6;
+  --accent-emerald: #10B981;
+  --accent-amber: #D97706;
+  --accent-sky: #0284C7;
+
+  --cherry-red: var(--accent-cherry);
+  --cherry-red-hover: #BE123C;
+  --cherry-red-subtle: var(--accent-cherry-subtle);
   --dock-ambient-gradient: linear-gradient(to top, rgba(30, 41, 59, 0.35) 0%, rgba(30, 41, 59, 0.20) 24%, rgba(30, 41, 59, 0.06) 55%, transparent 100%);
-  --dock-pedestal-delete: radial-gradient(ellipse 65% 55% at 50% 90%, rgba(244, 63, 94, 0.18) 0%, transparent 72%);
-  --dock-pedestal-defer: radial-gradient(ellipse 65% 55% at 50% 90%, rgba(245, 158, 11, 0.18) 0%, transparent 72%);
-  --dock-pedestal-complete: radial-gradient(ellipse 65% 55% at 50% 90%, rgba(16, 185, 129, 0.2) 0%, transparent 72%);
-  --dock-badge-bg: rgba(246, 249, 252, 0.88);
-  --dock-bubble-bg: rgba(246, 249, 252, 0.98);
-  --dock-bubble-text: #0f172a;
+  --dock-pedestal-delete: radial-gradient(ellipse 65% 55% at 50% 90%, rgba(225, 29, 72, 0.18) 0%, transparent 72%);
+  --dock-pedestal-defer: radial-gradient(ellipse 65% 55% at 50% 90%, rgba(217, 119, 6, 0.18) 0%, transparent 72%);
+  --dock-pedestal-complete: radial-gradient(ellipse 65% 55% at 50% 90%, rgba(16, 185, 129, 0.20) 0%, transparent 72%);
+  --dock-badge-bg: rgba(255, 255, 255, 0.88);
+  --dock-bubble-bg: rgba(255, 255, 255, 0.98);
+  --dock-bubble-text: #0F172A;
 }
 
 @layer base {
   body {
     background-color: var(--bg-app);
     color: var(--text-main);
-    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', '微软雅黑', 'Source Han Sans SC', 'Noto Sans SC', sans-serif;
+    font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
     transition: background-color 0.25s ease, color 0.25s ease;
   }
   code, pre, .font-mono {
-    font-family: 'JetBrains Mono', monospace;
+    font-family: var(--font-mono);
   }
 }
 
@@ -220,26 +291,60 @@
   background: var(--text-sub);
 }
 
-/* Acrylic Glass Panels & Cards using CSS tokens */
+/* iOS Minimalist Utilities */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.ios-hairline {
+  border: 1px solid var(--border-hairline);
+}
+
+@media (min-resolution: 2dppx) {
+  .ios-hairline {
+    border-width: 0.5px;
+  }
+}
+
+.ios-glass {
+  background: var(--bg-panel);
+  backdrop-filter: blur(28px) saturate(190%);
+  -webkit-backdrop-filter: blur(28px) saturate(190%);
+  border: 1px solid var(--border-hairline);
+}
+
+@media (min-resolution: 2dppx) {
+  .ios-glass {
+    border-width: 0.5px;
+  }
+}
+
+/* Acrylic Glass Panels & Cards updated to iOS frosted glass & hairline aesthetic */
 .acrylic-panel {
   background: var(--bg-panel);
-  backdrop-filter: blur(24px) saturate(180%);
-  -webkit-backdrop-filter: blur(24px) saturate(180%);
-  border: 1px solid var(--border-subtle);
-  box-shadow: var(--panel-shadow);
+  backdrop-filter: blur(28px) saturate(190%);
+  -webkit-backdrop-filter: blur(28px) saturate(190%);
+  border: 1px solid var(--border-hairline);
+  box-shadow: var(--shadow-sheet);
   color: var(--text-main);
   transition: background-color 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease;
 }
 
 .acrylic-card {
   background: var(--bg-card);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border: 1px solid var(--border-subtle);
-  transition: all 0.2s ease;
+  border: 1px solid var(--border-hairline);
+  box-shadow: var(--shadow-card);
+  transition: background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
   -webkit-touch-callout: none !important;
   -webkit-user-select: none !important;
   user-select: none !important;
+}
+
+@media (min-resolution: 2dppx) {
+  .acrylic-panel,
+  .acrylic-card {
+    border-width: 0.5px;
+  }
 }
 
 .acrylic-card input,
@@ -255,21 +360,24 @@
 
 .acrylic-drawer {
   background: var(--bg-drawer);
-  box-shadow: 20px 0 50px rgba(0, 0, 0, 0.4);
+  backdrop-filter: blur(28px) saturate(180%);
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
+  border-right: 0.5px solid var(--border-hairline);
+  box-shadow: var(--shadow-sheet);
 }
 
 /* Throw Gesture HUD active glow targets */
 .hud-target-left {
-  background: radial-gradient(circle at center, rgba(244, 63, 94, 0.22) 0%, rgba(244, 63, 94, 0.04) 65%, transparent 100%);
-  border-color: rgba(244, 63, 94, 0.45);
+  background: radial-gradient(circle at center, rgba(255, 59, 92, 0.22) 0%, rgba(255, 59, 92, 0.04) 65%, transparent 100%);
+  border-color: rgba(255, 59, 92, 0.45);
 }
 
 .hud-target-center {
-  background: radial-gradient(circle at center, rgba(56, 189, 248, 0.22) 0%, rgba(56, 189, 248, 0.04) 65%, transparent 100%);
-  border-color: rgba(56, 189, 248, 0.45);
+  background: radial-gradient(circle at center, rgba(100, 210, 255, 0.22) 0%, rgba(100, 210, 255, 0.04) 65%, transparent 100%);
+  border-color: rgba(100, 210, 255, 0.45);
 }
 
 .hud-target-right {
-  background: radial-gradient(circle at center, rgba(16, 185, 129, 0.25) 0%, rgba(16, 185, 129, 0.05) 65%, transparent 100%);
-  border-color: rgba(16, 185, 129, 0.5);
+  background: radial-gradient(circle at center, rgba(48, 209, 88, 0.25) 0%, rgba(48, 209, 88, 0.05) 65%, transparent 100%);
+  border-color: rgba(48, 209, 88, 0.5);
 }

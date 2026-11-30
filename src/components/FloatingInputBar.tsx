@@ -1,8 +1,18 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Mic, MicOff, ArrowUp, Sparkles, X, Clock, ListPlus } from 'lucide-react';
+import { Mic, MicOff, ArrowUp, Sparkles, X, Clock, ListPlus, Target } from 'lucide-react';
 import { splitTasksWithJev, evaluateWithJev, JevDecision } from '../utils/jev';
-import { TaskCategory } from '../types';
+import { TaskCategory, AiProviderType, GeminiModelId } from '../types';
+import { SPRING_FLUID, SPRING_SNAPPY } from '../design/motion';
+
+export interface FloatingInputAiConfig {
+  provider?: AiProviderType;
+  geminiApiKey?: string;
+  geminiModel?: GeminiModelId;
+  llmBaseUrl?: string;
+  llmApiKey?: string;
+  llmModel?: string;
+}
 
 interface FloatingInputBarProps {
   onAddTask: (text: string, precomputedDecision?: JevDecision) => Promise<void>;
@@ -11,6 +21,7 @@ interface FloatingInputBarProps {
   apiKey?: string;
   endpoint?: string;
   allowFallback?: boolean;
+  aiConfig?: FloatingInputAiConfig;
   userTags?: string[];
   existingTasks?: any[];
 }
@@ -22,6 +33,7 @@ export const FloatingInputBar: React.FC<FloatingInputBarProps> = ({
   apiKey,
   endpoint,
   allowFallback = false,
+  aiConfig,
   userTags,
   existingTasks
 }) => {
@@ -43,8 +55,12 @@ export const FloatingInputBar: React.FC<FloatingInputBarProps> = ({
   const [isPredicting, setIsPredicting] = useState(false);
   const inputTextRef = useRef<string>('');
   const lastPredictedTextRef = useRef<string>('');
+  const userTagsRef = useRef<string[] | undefined>(userTags);
+  const existingTasksRef = useRef<any[] | undefined>(existingTasks);
 
   inputTextRef.current = inputText;
+  userTagsRef.current = userTags;
+  existingTasksRef.current = existingTasks;
 
   // Check if multiple tasks are detected in the input
   const splitCandidates = React.useMemo(() => {
@@ -54,10 +70,16 @@ export const FloatingInputBar: React.FC<FloatingInputBarProps> = ({
 
   const isMultiTask = splitCandidates.length > 1;
 
-  // 1s debounce after typing stops -> directly call Jev for prediction
+  const abortControllerRef = useRef<AbortController | null>(null);
+
+  // 400ms debounce after typing stops -> fast structured AI prediction with AbortController
   useEffect(() => {
     const trimmed = inputText.trim();
     if (!trimmed) {
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
+        abortControllerRef.current = null;
+      }
       setPreview(null);
       setIsPredicting(false);
       lastPredictedTextRef.current = '';
@@ -66,6 +88,12 @@ export const FloatingInputBar: React.FC<FloatingInputBarProps> = ({
 
     if (lastPredictedTextRef.current === trimmed && preview) {
       return;
+    }
+
+    // Abort any stale in-flight preview request
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+      abortControllerRef.current = null;
     }
 
     // Reset previous preview while editing to avoid inconsistency
@@ -79,9 +107,11 @@ export const FloatingInputBar: React.FC<FloatingInputBarProps> = ({
     const timer = setTimeout(async () => {
       if (inputTextRef.current.trim() !== trimmed) return;
 
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
       setIsPredicting(true);
       try {
-        const existingSchedule = (existingTasks || [])
+        const existingSchedule = (existingTasksRef.current || [])
           .filter(t => !t.completed && (t.category === '即刻完成' || t.dueDate?.includes('今天') || t.dueTimestamp))
           .map(t => ({
             id: t.id,
@@ -93,14 +123,21 @@ export const FloatingInputBar: React.FC<FloatingInputBarProps> = ({
           }));
 
         const decision = await evaluateWithJev(trimmed, {
+          provider: aiConfig?.provider,
+          geminiApiKey: aiConfig?.geminiApiKey,
+          geminiModel: aiConfig?.geminiModel,
+          llmBaseUrl: aiConfig?.llmBaseUrl,
+          llmApiKey: aiConfig?.llmApiKey,
+          llmModel: aiConfig?.llmModel,
           apiKey,
           endpoint,
           allowFallback,
           triggerType: 'preview',
-          userTags,
-          existingSchedule
+          userTags: userTagsRef.current,
+          existingSchedule,
+          signal: controller.signal
         });
-        if (inputTextRef.current.trim() === trimmed) {
+        if (!controller.signal.aborted && inputTextRef.current.trim() === trimmed) {
           setPreview({
             category: decision.category,
             dueDate: decision.dueDate,
@@ -109,19 +146,36 @@ export const FloatingInputBar: React.FC<FloatingInputBarProps> = ({
           });
           lastPredictedTextRef.current = trimmed;
         }
-      } catch (err) {
-        console.warn('Jev preview prediction error:', err);
+      } catch (err: any) {
+        if (err?.name !== 'AbortError') {
+          console.warn('AI preview prediction error:', err);
+        }
       } finally {
-        if (inputTextRef.current.trim() === trimmed) {
+        if (!controller.signal.aborted && inputTextRef.current.trim() === trimmed) {
           setIsPredicting(false);
         }
       }
-    }, 1000);
+    }, 400);
 
     return () => {
       clearTimeout(timer);
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
+        abortControllerRef.current = null;
+      }
     };
-  }, [inputText, apiKey, endpoint, allowFallback]);
+  }, [
+    inputText,
+    apiKey,
+    endpoint,
+    allowFallback,
+    aiConfig?.provider,
+    aiConfig?.geminiApiKey,
+    aiConfig?.geminiModel,
+    aiConfig?.llmBaseUrl,
+    aiConfig?.llmApiKey,
+    aiConfig?.llmModel
+  ]);
 
   // Cleanup speech recognition on unmount
   useEffect(() => {
@@ -276,14 +330,18 @@ export const FloatingInputBar: React.FC<FloatingInputBarProps> = ({
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 5 }}
-            className="mb-2 text-xs bg-rose-950/85 text-rose-200 border border-rose-500/30 px-3 py-1.5 rounded-lg text-center backdrop-blur-md shadow-lg"
+            transition={SPRING_SNAPPY}
+            className="mb-2 text-xs bg-[var(--accent-cherry-subtle)] text-[var(--accent-cherry)] border-[0.5px] border-[var(--accent-cherry)]/30 px-3 py-1.5 rounded-full text-center backdrop-blur-xl shadow-[var(--shadow-card)]"
           >
             {speechError}
           </motion.div>
         )}
       </AnimatePresence>
 
-      <div className="acrylic-panel rounded-2xl p-2 sm:p-2.5 shadow-2xl transition-all duration-300">
+      <div
+        className="ios-glass rounded-[22px] p-2 sm:p-2.5 transition-all duration-300"
+        style={{ boxShadow: 'var(--shadow-sheet)' }}
+      >
         {/* Live Jev parsing indicator bar */}
         <AnimatePresence>
           {(isMultiTask || preview || isPredicting) && (isOpen || !!inputText.trim()) && (
@@ -291,13 +349,14 @@ export const FloatingInputBar: React.FC<FloatingInputBarProps> = ({
               initial={{ opacity: 0, height: 0 }}
               animate={{ opacity: 1, height: 'auto' }}
               exit={{ opacity: 0, height: 0 }}
-              className="overflow-hidden mb-2 px-1 text-[11px] flex items-center justify-between text-[var(--text-sub)] border-b border-[var(--border-subtle)] pb-1.5"
+              transition={SPRING_FLUID}
+              className="overflow-hidden mb-2 px-1.5 text-[11px] flex items-center justify-between text-[var(--text-sub)] border-b-[0.5px] border-[var(--border-hairline)] pb-2"
             >
               {isMultiTask ? (
                 <div className="flex items-center justify-between w-full">
-                  <div className="flex items-center gap-1.5 text-amber-500 font-medium">
-                    <Sparkles className="w-3 h-3 text-amber-500 animate-pulse" />
-                    <span>Cherry 识别到包含 {splitCandidates.length} 项待办</span>
+                  <div className="flex items-center gap-1.5 text-[var(--accent-amber)] font-medium">
+                    <Sparkles className="w-3 h-3 stroke-[1.65] text-[var(--accent-amber)] animate-pulse" />
+                    <span className="tabular-nums">Cherry 识别到 {splitCandidates.length} 项待办</span>
                   </div>
                   <button
                     type="button"
@@ -305,54 +364,65 @@ export const FloatingInputBar: React.FC<FloatingInputBarProps> = ({
                       onOpenBatchModal?.(inputText);
                       setInputText('');
                     }}
-                    className="text-[10px] text-amber-500 hover:text-amber-400 font-semibold underline underline-offset-2 flex items-center gap-0.5"
+                    className="text-[11px] text-[var(--accent-amber)] hover:opacity-80 font-semibold flex items-center gap-1 cursor-pointer"
                   >
                     <span>智能拆分预览</span>
-                    <ListPlus className="w-3 h-3" />
+                    <ListPlus className="w-3 h-3 stroke-[1.65]" />
                   </button>
                 </div>
               ) : isPredicting ? (
-                <div className="flex items-center gap-1.5 text-cyan-400">
-                  <Sparkles className="w-3 h-3 text-cyan-400 animate-spin" />
-                  <span className="text-[10px] font-medium">Jev 智能解析中...</span>
+                <div className="flex items-center gap-1.5 text-[var(--accent-sky)]">
+                  <Sparkles className="w-3 h-3 stroke-[1.65] text-[var(--accent-sky)] animate-spin" />
+                  <span className="text-[11px] font-medium">Jev 智能解析中...</span>
                 </div>
               ) : preview ? (
                 <div className="flex items-center gap-1.5 flex-wrap">
-                  {preview.decision?.source === 'typesafe-jev-systemone' || preview.decision?.source?.includes('jev') ? (
-                    <span className="flex items-center gap-1 text-cyan-400 font-medium">
-                      <Sparkles className="w-3 h-3 text-cyan-400" />
-                      Jev 智能解析:
+                  {preview.decision?.source?.includes('gemini') ? (
+                    <span className="flex items-center gap-1 text-[var(--accent-sky)] font-medium">
+                      <Sparkles className="w-3 h-3 stroke-[1.65] text-[var(--accent-sky)]" />
+                      <span>Gemini</span>
+                    </span>
+                  ) : preview.decision?.source?.includes('openai-compatible') ? (
+                    <span className="flex items-center gap-1 text-[var(--accent-sky)] font-medium">
+                      <Sparkles className="w-3 h-3 stroke-[1.65] text-[var(--accent-sky)]" />
+                      <span>AI</span>
+                    </span>
+                  ) : preview.decision?.source === 'typesafe-jev-systemone' || preview.decision?.source?.includes('jev') ? (
+                    <span className="flex items-center gap-1 text-[var(--accent-sky)] font-medium">
+                      <Sparkles className="w-3 h-3 stroke-[1.65] text-[var(--accent-sky)]" />
+                      <span>Jev</span>
                     </span>
                   ) : (
-                    <span className="flex items-center gap-1 text-[var(--cherry-red)] font-medium">
-                      <Sparkles className="w-3 h-3 text-[var(--cherry-red)]" />
-                      Cherry 智能解析:
+                    <span className="flex items-center gap-1 text-[var(--accent-cherry)] font-medium">
+                      <Sparkles className="w-3 h-3 stroke-[1.65] text-[var(--accent-cherry)]" />
+                      <span>Cherry</span>
                     </span>
                   )}
-                  <span className="bg-[var(--chip-bg)] border border-[var(--chip-border)] text-[var(--text-main)] px-1.5 py-0.5 rounded text-[10px] font-medium">
+                  <span className="bg-[var(--chip-bg)] border-[0.5px] border-[var(--border-hairline)] text-[var(--text-main)] px-1.5 py-0.5 rounded-md text-[10px] font-medium">
                     {preview.category}
                   </span>
                   {preview.decision?.cleanTitle && preview.decision.cleanTitle !== inputText.trim() && (
                     <span 
-                      className="inline-flex items-center gap-1 bg-emerald-500/10 border border-emerald-500/25 text-emerald-400 px-1.5 py-0.5 rounded text-[10px] font-medium max-w-[200px] truncate"
+                      className="inline-flex items-center gap-1 bg-[var(--accent-emerald)]/10 border-[0.5px] border-[var(--accent-emerald)]/25 text-[var(--accent-emerald)] px-1.5 py-0.5 rounded-md text-[10px] font-medium max-w-[200px] truncate"
                       title={`Jev 提炼任务名称: ${preview.decision.cleanTitle}`}
                     >
-                      <span>🎯 {preview.decision.cleanTitle}</span>
+                      <Target className="w-3 h-3 stroke-[1.65] shrink-0" />
+                      <span className="truncate">{preview.decision.cleanTitle}</span>
                     </span>
                   )}
                   {preview.dueDate && (
                     <span 
-                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] transition-colors ${
+                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] tabular-nums transition-colors ${
                         preview.decision?.freeWindowSummary
-                          ? 'text-cyan-400 bg-cyan-500/10 border border-cyan-500/25 font-medium'
-                          : 'text-[var(--text-sub)] bg-[var(--chip-bg)] border border-[var(--chip-border)]'
+                          ? 'text-[var(--accent-sky)] bg-[var(--accent-sky)]/10 border-[0.5px] border-[var(--accent-sky)]/25 font-medium'
+                          : 'text-[var(--text-sub)] bg-[var(--chip-bg)] border-[0.5px] border-[var(--border-hairline)]'
                       }`}
                       title={preview.decision?.freeWindowSummary ? `Jev 已避开冲突，推荐空闲时段: ${preview.decision.freeWindowSummary}` : undefined}
                     >
-                      <Clock className="w-2.5 h-2.5 shrink-0" />
+                      <Clock className="w-2.5 h-2.5 stroke-[1.65] shrink-0" />
                       <span>{preview.dueDate}</span>
                       {preview.decision?.freeWindowSummary && (
-                        <span className="text-[9px] opacity-80">(避开冲突)</span>
+                        <span className="text-[9px] opacity-85">(避开冲突)</span>
                       )}
                     </span>
                   )}
@@ -378,10 +448,10 @@ export const FloatingInputBar: React.FC<FloatingInputBarProps> = ({
                 onOpenBatchModal(inputText);
                 setInputText('');
               }}
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--chip-bg)] text-[var(--text-sub)] hover:text-[var(--text-main)] hover:bg-[var(--chip-hover)] border border-[var(--chip-border)] transition-all"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--chip-bg)] text-[var(--text-sub)] hover:text-[var(--text-main)] hover:bg-[var(--chip-hover)] border-[0.5px] border-[var(--border-hairline)] transition-all cursor-pointer"
               title="批量录入一大堆内容，Cherry 自动拆分"
             >
-              <ListPlus className="w-4 h-4 stroke-[2.2]" />
+              <ListPlus className="w-4 h-4 stroke-[1.65]" />
             </button>
           )}
 
@@ -406,9 +476,9 @@ export const FloatingInputBar: React.FC<FloatingInputBarProps> = ({
                   setInputText('');
                   baseTextRef.current = '';
                 }}
-                className="absolute right-1 top-1/2 -translate-y-1/2 text-[var(--text-faint)] hover:text-[var(--text-main)]"
+                className="absolute right-1 top-1/2 -translate-y-1/2 text-[var(--text-faint)] hover:text-[var(--text-main)] cursor-pointer"
               >
-                <X className="w-3.5 h-3.5" />
+                <X className="w-3.5 h-3.5 stroke-[1.65]" />
               </button>
             )}
           </div>
@@ -417,17 +487,17 @@ export const FloatingInputBar: React.FC<FloatingInputBarProps> = ({
           <button
             type="button"
             onClick={toggleListening}
-            className={`relative flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-all ${
+            className={`relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-all cursor-pointer ${
               isListening
-                ? 'bg-rose-600 text-white shadow-md animate-pulse'
-                : 'bg-[var(--chip-bg)] text-[var(--text-sub)] hover:text-[var(--text-main)] hover:bg-[var(--chip-hover)] border border-[var(--chip-border)]'
+                ? 'bg-[var(--accent-cherry)] text-white shadow-md animate-pulse'
+                : 'bg-[var(--chip-bg)] text-[var(--text-sub)] hover:text-[var(--text-main)] hover:bg-[var(--chip-hover)] border-[0.5px] border-[var(--border-hairline)]'
             }`}
             title={isListening ? '点击停止语音输入' : '语音转文字输入'}
           >
             {isListening ? (
-              <MicOff className="w-4 h-4" />
+              <MicOff className="w-4 h-4 stroke-[1.65]" />
             ) : (
-              <Mic className="w-4 h-4" />
+              <Mic className="w-4 h-4 stroke-[1.65]" />
             )}
           </button>
 
@@ -435,17 +505,17 @@ export const FloatingInputBar: React.FC<FloatingInputBarProps> = ({
           <button
             type="submit"
             disabled={!inputText.trim() || isProcessing}
-            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl font-medium transition-all ${
+            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full font-medium transition-all ${
               inputText.trim() && !isProcessing
-                ? 'bg-[var(--accent-bg)] text-[var(--accent-fg)] hover:opacity-90 active:scale-95 shadow-sm'
-                : 'bg-[var(--chip-bg)] text-[var(--text-faint)] opacity-40 cursor-not-allowed border border-[var(--chip-border)]'
+                ? 'bg-[var(--accent-bg)] text-[var(--accent-fg)] hover:opacity-90 active:scale-95 shadow-sm cursor-pointer'
+                : 'bg-[var(--chip-bg)] text-[var(--text-faint)] opacity-40 cursor-not-allowed border-[0.5px] border-[var(--border-hairline)]'
             }`}
             title="通过 Cherry 智能分类并添加 (Enter)"
           >
             {isProcessing ? (
-              <Sparkles className="w-4 h-4 animate-spin text-[var(--accent-fg)]" />
+              <Sparkles className="w-4 h-4 stroke-[1.65] animate-spin text-[var(--accent-fg)]" />
             ) : (
-              <ArrowUp className="w-4 h-4 stroke-[2.5]" />
+              <ArrowUp className="w-4 h-4 stroke-[2]" />
             )}
           </button>
         </form>

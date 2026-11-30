@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Play, Pause, X, ArrowRight } from 'lucide-react';
+import { Play, Pause, X, ArrowRight, Target, Coffee } from 'lucide-react';
 import { TaskItem, AppTheme } from '../types';
 import { CherryIcon } from './CherryIcon';
 import { useActiveSkin } from '../plugins/skins/SkinRegistry';
+import { BACKDROP_VARIANTS, SHEET_VARIANTS, SPRING_FLUID } from '../design/motion';
 
 interface CherryClockModalProps {
   isOpen: boolean;
@@ -96,8 +97,8 @@ export const CherryClockModal: React.FC<CherryClockModalProps> = ({
 
       if ('Notification' in window && Notification.permission === 'granted') {
         try {
-          new Notification('🍒 番茄时钟专注完成！', {
-            body: `「${task?.title || '专注任务'}」已完成第 ${nextCount} 轮专注，收获 1 颗樱桃勋章！进入 5 分钟休息时间~`,
+          new Notification('樱桃时钟专注完成！', {
+            body: `「${task?.title || '专注任务'}」已完成第 ${nextCount} 轮专注，收获 1 颗樱桃勋章，进入 5 分钟休息时间。`,
             icon: '/favicon.ico'
           });
         } catch {}
@@ -255,10 +256,17 @@ export const CherryClockModal: React.FC<CherryClockModalProps> = ({
   const CompanionStageComponent = activeSkin.CompanionStage;
   const CompanionFallbackComponent = activeSkin.CompanionWidget;
 
+  const totalPhaseSeconds = phase === 'focus' ? totalFocusSeconds : breakSeconds;
+  const progressRatio = Math.min(1, Math.max(0, (totalPhaseSeconds - secondsLeft) / totalPhaseSeconds));
+  const ringSize = 260;
+  const ringRadius = 122;
+  const ringCircumference = 2 * Math.PI * ringRadius;
+  const ringDashOffset = ringCircumference * (1 - progressRatio);
+
   // 构造大舞台通用的伴侣渲染属性
   const companionProps = {
-    progressPercent: Math.round(((totalFocusSeconds - secondsLeft) / totalFocusSeconds) * 100),
-    progressRatio: (totalFocusSeconds - secondsLeft) / totalFocusSeconds,
+    progressPercent: Math.round(progressRatio * 100),
+    progressRatio,
     isAllCompleted: false,
     activityState: (phase === 'break' ? 'sleeping' : !isRunning ? 'stopped' : 'walking') as any,
     animDur: phase === 'break' ? '2.8s' : !isRunning ? '0s' : '1.1s',
@@ -267,7 +275,7 @@ export const CherryClockModal: React.FC<CherryClockModalProps> = ({
     isSettling: false,
     isSleeping: phase === 'break',
     isHovered: false,
-    size: 230,
+    size: 220,
     focusPhase: phase,
     isPaused: !isRunning
   };
@@ -275,67 +283,97 @@ export const CherryClockModal: React.FC<CherryClockModalProps> = ({
   return (
     <AnimatePresence>
       <motion.div
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
-        className="fixed inset-0 z-[100] flex flex-col items-center justify-between select-none bg-[var(--bg-main)] text-[var(--text-main)] overflow-hidden p-4 sm:p-6 backdrop-blur-3xl"
+        variants={BACKDROP_VARIANTS}
+        initial="hidden"
+        animate="visible"
+        exit="exit"
+        className="fixed inset-0 z-[100] flex flex-col items-center justify-between select-none bg-[var(--bg-app)] text-[var(--text-main)] overflow-hidden p-4 sm:p-6"
       >
+        {/* Subtle radial ambient glow */}
+        <div
+          className="pointer-events-none absolute inset-0 transition-opacity duration-700"
+          style={{
+            background:
+              phase === 'focus'
+                ? 'radial-gradient(circle at 50% 48%, var(--accent-cherry-subtle) 0%, transparent 62%)'
+                : 'radial-gradient(circle at 50% 48%, rgba(48, 209, 88, 0.12) 0%, transparent 62%)',
+          }}
+        />
+
         {/* 顶部控制栏 */}
         <div className="w-full flex items-center justify-between z-20 max-w-2xl px-2">
           {/* 左侧：任务标题 */}
-          <div className="flex items-center gap-2 truncate">
-            <span className="w-2.5 h-2.5 rounded-full bg-rose-500 animate-pulse" />
-            <span className="text-xs sm:text-sm font-semibold truncate text-[var(--text-main)] opacity-90">
+          <div className="flex items-center gap-2.5 truncate min-w-0">
+            <span
+              className="w-2 h-2 rounded-full shrink-0 animate-pulse"
+              style={{
+                backgroundColor: phase === 'focus' ? 'var(--accent-cherry)' : 'var(--accent-emerald)',
+              }}
+            />
+            <span className="text-xs sm:text-sm font-medium truncate text-[var(--text-main)] opacity-90 tracking-[-0.01em]">
               {task.title}
             </span>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={toggleRunning}
-              className="w-9 h-9 rounded-full flex items-center justify-center text-[var(--text-sub)] hover:text-[var(--text-main)] hover:bg-[var(--chip-bg)] transition-all active:scale-95"
+              className="w-8 h-8 rounded-full flex items-center justify-center bg-[var(--chip-bg)] hover:bg-[var(--chip-hover)] text-[var(--text-sub)] hover:text-[var(--text-main)] border-[0.5px] border-[var(--border-hairline)] transition-all active:scale-95 cursor-pointer"
               title={isRunning ? '暂停 (空格)' : '继续 (空格)'}
             >
               {isRunning ? (
-                <Pause className="w-4 h-4 opacity-80 hover:opacity-100" />
+                <Pause className="w-4 h-4" strokeWidth={1.65} />
               ) : (
-                <Play className="w-4 h-4 fill-current text-rose-500 opacity-90 hover:opacity-100" />
+                <Play className="w-4 h-4 fill-current text-[var(--accent-cherry)]" strokeWidth={1.65} />
               )}
             </button>
 
             <button
               type="button"
               onClick={handleRequestClose}
-              className="w-9 h-9 rounded-full flex items-center justify-center text-[var(--text-sub)] hover:text-rose-400 hover:bg-[var(--chip-bg)] transition-all active:scale-95"
+              className="w-8 h-8 rounded-full flex items-center justify-center bg-[var(--chip-bg)] hover:bg-[var(--chip-hover)] text-[var(--text-sub)] hover:text-[var(--accent-cherry)] border-[0.5px] border-[var(--border-hairline)] transition-all active:scale-95 cursor-pointer"
               title="关闭 (Esc)"
             >
-              <X className="w-4 h-4 opacity-80 hover:opacity-100" />
+              <X className="w-4 h-4" strokeWidth={1.65} />
             </button>
           </div>
         </div>
 
         {/* 中央舞台区：倒计时与伴侣大舞台 */}
-        <div className="flex flex-col items-center justify-center my-auto z-10 space-y-4 sm:space-y-6">
-          {/* 大时钟数字 */}
+        <div className="flex flex-col items-center justify-center my-auto z-10 space-y-5 sm:space-y-6">
+          {/* 大时钟数字 & 阶段徽章 */}
           <div className="text-center">
-            <div className="text-6xl sm:text-7xl md:text-8xl font-mono font-light tracking-tight text-[var(--text-main)] drop-shadow-sm leading-none select-none">
+            <div className="text-[72px] sm:text-[88px] font-extralight tracking-tight tabular-nums text-[var(--text-main)] leading-none select-none">
               {String(minutes).padStart(2, '0')}:{String(seconds).padStart(2, '0')}
             </div>
 
-            <div className="mt-3 flex flex-col items-center gap-2 select-none">
-              <div className="flex items-center gap-2">
-                <span className={`text-xs font-medium px-3 py-1 rounded-full border ${
-                  phase === 'focus'
-                    ? 'bg-rose-500/10 text-rose-400 border-rose-500/25'
-                    : 'bg-emerald-500/10 text-emerald-400 border-emerald-500/25'
-                }`}>
-                  {phase === 'focus' ? `🎯 专注第 ${completedPomodoros + 1} 轮` : '☕ 休息时间 (5分钟) · 喝口水舒展一下'}
+            <div className="mt-4 flex flex-col items-center gap-2 select-none">
+              <div className="flex items-center flex-wrap justify-center gap-2">
+                <span
+                  className={`inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1 rounded-full border-[0.5px] tabular-nums ${
+                    phase === 'focus'
+                      ? 'bg-[var(--accent-cherry-subtle)] text-[var(--accent-cherry)] border-[var(--accent-cherry)]/25'
+                      : 'bg-emerald-500/10 text-[var(--accent-emerald)] border-emerald-500/25'
+                  }`}
+                >
+                  {phase === 'focus' ? (
+                    <>
+                      <Target className="w-3.5 h-3.5" strokeWidth={1.65} />
+                      <span>专注第 {completedPomodoros + 1} 轮</span>
+                    </>
+                  ) : (
+                    <>
+                      <Coffee className="w-3.5 h-3.5" strokeWidth={1.65} />
+                      <span>休息时间 (5分钟) · 舒展一下</span>
+                    </>
+                  )}
                 </span>
+
                 {completedPomodoros > 0 && (
-                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/25 text-xs text-emerald-400 font-medium">
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[var(--chip-bg)] border-[0.5px] border-[var(--border-hairline)] text-xs text-[var(--text-main)] font-medium tabular-nums">
                     <CherryIcon size={14} />
-                    <span>已达成 {completedPomodoros} 颗樱桃勋章</span>
+                    <span>已达成 {completedPomodoros} 颗樱桃</span>
                   </span>
                 )}
               </div>
@@ -344,29 +382,48 @@ export const CherryClockModal: React.FC<CherryClockModalProps> = ({
                 <button
                   type="button"
                   onClick={handleSkipBreak}
-                  className="mt-1 px-3.5 py-1.5 rounded-full text-xs font-medium text-emerald-300 hover:text-white bg-emerald-600/25 hover:bg-emerald-600/40 border border-emerald-500/35 transition-all active:scale-95 flex items-center gap-1.5 shadow-xs"
+                  className="mt-1 px-3.5 py-1.5 rounded-full text-xs font-medium text-[var(--accent-emerald)] bg-emerald-500/10 hover:bg-emerald-500/20 border-[0.5px] border-emerald-500/30 transition-all active:scale-95 flex items-center gap-1.5 cursor-pointer"
                 >
                   <span>跳过休息，开始下一轮专注</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
+                  <ArrowRight className="w-3.5 h-3.5" strokeWidth={1.65} />
                 </button>
               )}
             </div>
           </div>
 
-          {/* 
-            核心伴侣大舞台：
-            100% 矢量渲染当前选定伴侣（跑轮仓鼠/萌猫/柯基/恐龙），完全告别位图贴图
-          */}
-          <div className="relative flex items-center justify-center w-64 h-64 sm:w-72 sm:h-72 select-none pointer-events-none">
-            {/* 氛围呼吸光晕 */}
-            <div 
-              className={`absolute w-56 h-56 rounded-full blur-3xl pointer-events-none transition-colors duration-700 ${
-                phase === 'focus' ? 'bg-amber-500/15' : 'bg-emerald-500/15'
-              }`}
-            />
+          {/* Hairline Circular SVG Progress Ring + 220px Monoline Pet Stage */}
+          <div className="relative flex items-center justify-center w-[260px] h-[260px] select-none pointer-events-none">
+            <svg
+              width={ringSize}
+              height={ringSize}
+              viewBox={`0 0 ${ringSize} ${ringSize}`}
+              className="absolute inset-0 -rotate-90"
+              aria-hidden="true"
+            >
+              <circle
+                cx={ringSize / 2}
+                cy={ringSize / 2}
+                r={ringRadius}
+                fill="none"
+                stroke="var(--border-hairline)"
+                strokeWidth="1.5"
+              />
+              <motion.circle
+                cx={ringSize / 2}
+                cy={ringSize / 2}
+                r={ringRadius}
+                fill="none"
+                stroke={phase === 'focus' ? 'var(--accent-cherry)' : 'var(--accent-emerald)'}
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeDasharray={ringCircumference}
+                animate={{ strokeDashoffset: ringDashOffset }}
+                transition={SPRING_FLUID}
+              />
+            </svg>
 
-            {/* 伴侣大舞台组件容器 */}
-            <div className="relative w-56 h-56 sm:w-60 sm:h-60 flex items-center justify-center">
+            {/* 伴侣大舞台组件容器 (220px) */}
+            <div className="relative w-[220px] h-[220px] flex items-center justify-center">
               {CompanionStageComponent ? (
                 <CompanionStageComponent {...companionProps} />
               ) : (
@@ -379,31 +436,28 @@ export const CherryClockModal: React.FC<CherryClockModalProps> = ({
         {/* 底部留白占位，保持视觉居中平衡 */}
         <div className="w-full h-8 z-10" />
 
-        {/* 离开确认弹窗 */}
+        {/* Unified iOS Exit Confirmation Sheet */}
         <AnimatePresence>
           {showExitConfirm && (
             <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="absolute inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-2xl p-4"
+              variants={BACKDROP_VARIANTS}
+              initial="hidden"
+              animate="visible"
+              exit="exit"
+              className="absolute inset-0 z-50 flex items-center justify-center bg-black/45 backdrop-blur-md p-4"
             >
               <motion.div
-                initial={{ scale: 0.95, opacity: 0, y: 8 }}
-                animate={{ scale: 1, opacity: 1, y: 0 }}
-                exit={{ scale: 0.95, opacity: 0, y: 8 }}
-                transition={{ type: 'spring', stiffness: 400, damping: 30 }}
-                className="max-w-xs w-full rounded-2xl p-6 text-center space-y-4 shadow-[0_25px_60px_rgba(0,0,0,0.85)] border border-[var(--border-medium)]"
-                style={{
-                  backgroundColor: 'var(--bg-panel)',
-                  opacity: 1
-                }}
+                variants={SHEET_VARIANTS}
+                initial="hidden"
+                animate="visible"
+                exit="exit"
+                className="ios-glass max-w-xs w-full rounded-[22px] p-6 text-center space-y-4 border-[0.5px] border-[var(--border-medium)] shadow-[var(--shadow-sheet)]"
               >
                 <div className="flex justify-center select-none">
-                  <CherryIcon size={38} className="filter drop-shadow-[0_2px_8px_rgba(244,63,94,0.4)]" />
+                  <CherryIcon size={36} />
                 </div>
                 <div>
-                  <h3 className="text-sm font-semibold text-[var(--text-main)]">
+                  <h3 className="text-[16px] font-semibold tracking-[-0.015em] text-[var(--text-main)]">
                     提前离开将不记录此轮樱桃
                   </h3>
                   <p className="text-xs text-[var(--text-sub)] mt-1.5 leading-relaxed">
@@ -417,14 +471,14 @@ export const CherryClockModal: React.FC<CherryClockModalProps> = ({
                   <button
                     type="button"
                     onClick={() => setShowExitConfirm(false)}
-                    className="px-4 py-2 rounded-xl text-xs font-medium text-[var(--text-main)] bg-[var(--chip-bg)] hover:bg-[var(--chip-hover)] border border-[var(--border-subtle)] transition-colors active:scale-95"
+                    className="flex-1 py-2 rounded-xl text-xs font-medium text-[var(--text-main)] bg-[var(--chip-bg)] hover:bg-[var(--chip-hover)] border-[0.5px] border-[var(--border-hairline)] transition-colors active:scale-95 cursor-pointer"
                   >
                     继续专注
                   </button>
                   <button
                     type="button"
                     onClick={handleConfirmExit}
-                    className="px-4 py-2 rounded-xl text-xs font-medium text-white bg-rose-500 hover:bg-rose-600 shadow-md shadow-rose-500/25 transition-colors active:scale-95"
+                    className="flex-1 py-2 rounded-xl text-xs font-medium text-white bg-[var(--accent-cherry)] hover:opacity-90 transition-opacity active:scale-95 cursor-pointer"
                   >
                     确认退出
                   </button>

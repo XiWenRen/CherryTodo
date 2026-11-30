@@ -1,234 +1,282 @@
-import { GoogleGenAI } from "@google/genai";
 import { writeJevLogEntry, readJevLogFile, clearJevLogFile, parseJevLogFile } from "../jevFileLogger.js";
 import { resolveJevDateTime } from "../jevTimeHelper.js";
-import { 
-  buildDynamicTagCriteria, 
-  buildScheduleContextAndHourCriteria, 
-  buildDynamicTitleCriteria,
-  extractSubjectEntities,
-  extractDomainKeywords,
+import { parseChineseDateTime, cleanTaskTitle, extractSubjectEntities, extractDomainKeywords } from "../../src/shared/nlp/index.js";
+import {
+  buildDynamicTagCriteria,
+  buildScheduleContextAndHourCriteria,
   getPersonalTagLedger
 } from "../jevScheduleHelper.js";
 import { extractUserIdFromReq } from "../auth.js";
+import {
+  callGeminiStructuredProvider,
+  callOpenAICompatibleProvider,
+  extractExplicitHashTags,
+  resolveEffectiveProvider,
+  validateExternalUrl
+} from "../llm/providers.js";
+import { solveTemporalAndSchedule } from "../llm/temporalSolver.js";
+import {
+  buildEvaluationCacheKey,
+  getCachedEvaluation,
+  setCachedEvaluation
+} from "../llm/cache.js";
+import { AiProviderType } from "../llm/types.js";
 
 /**
- * High-precision granular event matter tag generator.
- * Leverages Gemini AI prompt when configured, or high-precision matter rules as fallback.
- * Strictly avoids vague broad categories in favor of concrete event tags.
+ * Lightweight deterministic tag helper used only for offline/non-LLM fallback.
+ * Primary tag extraction is handled by structured LLM providers.
  */
-export async function generateSpecificMatterTags(rawText: string, geminiKey?: string): Promise<string[]> {
-  const explicitTags: string[] = [];
-  const tagRegex = /#([\u4e00-\u9fa5\w-]+)/g;
-  let match;
-  while ((match = tagRegex.exec(rawText)) !== null) {
-    if (!explicitTags.includes(match[1])) explicitTags.push(match[1]);
-  }
-  if (explicitTags.length >= 2) return explicitTags.slice(0, 3);
-
-  // 1. If Gemini API Key is available, use Gemini 2.5 Flash
-  const activeGeminiKey = geminiKey || process.env.GEMINI_API_KEY;
-  if (activeGeminiKey) {
-    try {
-      const ai = new GoogleGenAI({ apiKey: activeGeminiKey });
-      const prompt = `你是一个精准的待办事项细化标签提取助手。
-请根据用户输入的任务内容，提取 1 到 2 个【具体事件/业务细化标签】。
-
-【极其重要的准则 - 严禁宽泛标签与语法残缺短语】：
-1. 绝对严禁生成宽泛大类词，严禁输出：工作、测试、生活、学习、研发、运维、需求、管理、团队、人事、采购、财务、其他、日常、事项、待办、任务。
-2. 绝对严禁提取带有介词、助词、连词、情态动词的错误残缺词组！
-   - 严禁提取类似：“要和中台”、“跟前端”、“帮财务”、“把数据库”、“去医院”、“向领导”、“准备做”！
-   - 必须剥离“要/和/跟/与/同/给/对/把/向/在/让/去/帮/需/完成/进行/准备/打算”等助词与介词，提取干净精准的【实体+动作】或【专有事项名称】。
-3. 必须下钻到【具体业务对象/模块 + 具体动作】，或者是【明确的具体事件名称】。
-
-待办内容："${rawText}"
-
-请严格以纯 JSON 格式输出，不要包含 markdown 代码块：
-{"tags": ["具体标签1", "具体标签2"]}`;
-
-      const resp = await ai.models.generateContent({
-        model: "gemini-2.5-flash",
-        contents: prompt
-      });
-
-      const textOutput = resp.text || "";
-      const jsonMatch = textOutput.match(/\{[\s\S]*\}/);
-      if (jsonMatch) {
-        const parsed = JSON.parse(jsonMatch[0]);
-        if (Array.isArray(parsed.tags) && parsed.tags.length > 0) {
-          const forbiddenStarts = /^[要和跟同与给对把在从向让去到帮需想的得地了过着及]/;
-          const forbiddenEnds = /[了呢吧啊吗呀哈哦一下一次的得地]$/;
-          const broadWords = ["工作", "测试", "生活", "学习", "其他", "待办", "任务", "事项", "日常"];
-
-          const aiTags = parsed.tags.filter((t: any) => 
-            typeof t === "string" && 
-            t.trim().length >= 2 &&
-            !broadWords.includes(t.trim()) &&
-            !forbiddenStarts.test(t.trim()) &&
-            !forbiddenEnds.test(t.trim())
-          );
-          if (aiTags.length > 0) {
-            return [...explicitTags, ...aiTags].slice(0, 3);
-          }
-        }
-      }
-    } catch (err) {
-      console.warn("Gemini tag generation error, fallback to local matter rules:", err);
+export async function generateSpecificMatterTags(rawText: string): Promise<string[]> {
+  const tags = [...extractExplicitHashTags(rawText)];
+  if (tags.length < 2) {
+    for (const ent of extractSubjectEntities(rawText)) {
+      if (tags.length >= 2) break;
+      if (!tags.includes(ent)) tags.push(ent);
     }
   }
-
-  // 2. High-precision matter rules fallback
-  const text = rawText.toLowerCase();
-  const matterRules: Array<{ match: (t: string) => boolean; tag: string }> = [
-    { match: t => /(502|500|503|404|宕机|崩溃|报警|告警|网关告警)/.test(t) && /(网关|端口|nginx|8080|排查|修复)/.test(t), tag: '网关排查' },
-    { match: t => /(502|500|宕机|报警|告警|卡死|挂掉)/.test(t), tag: '502报警' },
-    { match: t => /(生产环境|线上环境|高危|故障修复|紧急排查)/.test(t), tag: '生产排查' },
-    { match: t => /(用例|测试用例)/.test(t) && /(评审|讨论|过例)/.test(t), tag: '用例评审' },
-    { match: t => /(冒烟|卡点|阻塞|冒烟测试)/.test(t), tag: '冒烟测试' },
-    { match: t => /(压测|压力测试|性能测试|吞吐量|tps)/.test(t), tag: '性能压测' },
-    { match: t => /(回归|验收|预发验收|qa验证)/.test(t), tag: '回归验收' },
-    { match: t => /(缺陷|bug|修复bug|提单)/.test(t), tag: 'Bug修复' },
-    { match: t => /(退款|支付|订单)/.test(t) && /(测试|用例|验证)/.test(t), tag: '支付测试' },
-    { match: t => /(prd|产品文档)/.test(t) && /(锁定|终审|定稿|签署)/.test(t), tag: 'PRD终审' },
-    { match: t => /(供应链|分销|仓储)/.test(t) && /(改造|系统|重构)/.test(t), tag: '供应链改造' },
-    { match: t => /(需求评审|方案评审|产品评审)/.test(t), tag: '需求评审' },
-    { match: t => /(原型|交互稿|ui稿|高保真|figma)/.test(t), tag: '原型设计' },
-    { match: t => /(代码cr|cr卡点|cr|review|代码评审|代码审查)/.test(t), tag: '代码审查' },
-    { match: t => /(灰度|发版|发版计划|上线计划|发布版本)/.test(t), tag: '灰度发版' },
-    { match: t => /(中台|数据中台|业务中台)/.test(t) && /(同步|对接|联调|打通|对齐)/.test(t), tag: '中台同步' },
-    { match: t => /(中台|数据中台|业务中台)/.test(t) && /(改造|重构|演进|架构)/.test(t), tag: '中台改造' },
-    { match: t => /(中台|数据中台|业务中台)/.test(t), tag: '中台对接' },
-    { match: t => /(前端|后端|h5|web|app|客户端|服务端)/.test(t) && /(联调|对接|接口|对齐)/.test(t), tag: '接口联调' },
-    { match: t => /(结算|支付|账单)/.test(t) && /(微服务|重构|服务化)/.test(t), tag: '微服务重构' },
-    { match: t => /(架构演进|中台演进|技术预研|立项预研)/.test(t), tag: '架构演进' },
-    { match: t => /(数据库迁移|分库分表|sql优化|索引重构)/.test(t), tag: '数据库迁移' },
-    { match: t => /(数据库|mysql|redis|es|pgsql)/.test(t) && /(备份|容灾|快照|回档)/.test(t), tag: '数据库备份' },
-    { match: t => /(数据|链路|状态)/.test(t) && /(双向同步|增量同步|数据同步|传输|推送)/.test(t), tag: '数据同步' },
-    { match: t => /(接口联调|api对接|联调卡点)/.test(t), tag: '接口联调' },
-    { match: t => /(领导|主管|总监|老总|组长)/.test(t) && /(汇报|对齐|进展|复盘)/.test(t), tag: '工作汇报' },
-    { match: t => /(同城双活|跨机房|灾备迁移|灾备演练)/.test(t), tag: '双活灾备' },
-    { match: t => /(机房迁移|机房割接|物理机搬迁)/.test(t), tag: '机房迁移' },
-    { match: t => /(弱电|机架回收|废旧机架|机柜|弱电供应)/.test(t), tag: '机架回收' },
-    { match: t => /(双周例会|双周进度|项目双周|进度例会)/.test(t), tag: '双周例会' },
-    { match: t => /(燃尽图|燃尽图更新|甘特图)/.test(t), tag: '燃尽图' },
-    { match: t => /(比价单|供应商比价|3家比价|三方比价)/.test(t), tag: '供应商比价' },
-    { match: t => /(算力服务器|硬件采购|服务器采购|设备采购)/.test(t), tag: '硬件采购' },
-    { match: t => /(预算申报|申报表|预算审批|财年预算)/.test(t), tag: '预算申报' },
-    { match: t => /(云资源预算|it研发预算|公有云开销)/.test(t), tag: '云资源预算' },
-    { match: t => /(技术终面|终面面谈|候选人终面|技术复试)/.test(t), tag: '架构师终面' },
-    { match: t => /(试用期1on1|试用期面谈|试用期考核|转正答辩)/.test(t), tag: '试用期1on1' },
-    { match: t => /(历史归档|老旧微服务|用例归档|归档目录)/.test(t), tag: '历史归档' },
-    { match: t => /(胃镜|肠镜|体检报告|核酸|年度体检)/.test(t), tag: '医疗体检' },
-    { match: t => /(挂号|门诊|三甲医院|看医生|就医)/.test(t), tag: '就医挂号' },
-    { match: t => /(力量训练|深蹲|卧推|健身房打卡)/.test(t), tag: '力量训练' },
-    { match: t => /(有氧慢跑|跑步打卡|5公里|晨跑)/.test(t), tag: '跑步锻炼' },
-    { match: t => /(雅思|托福|四六级|背单词|单词打卡)/.test(t), tag: '外语备考' },
-    { match: t => /(机票预订|高铁票|改签|订机票)/.test(t), tag: '票务预订' },
-    { match: t => /(寄快递|取快递|顺丰|菜鸟驿站)/.test(t), tag: '快递处理' },
-    { match: t => /(水电费|物业费|燃气费|生活缴费)/.test(t), tag: '生活缴费' },
-    { match: t => /(山姆|盒马|超市买菜|生鲜采买)/.test(t), tag: '生鲜采买' }
-  ];
-
-  const inferred = [...explicitTags];
-  for (const rule of matterRules) {
-    if (inferred.length >= 2) break;
-    if (rule.match(text)) {
-      const hasOverlap = inferred.some(t => 
-        t === rule.tag || (t.length >= 3 && rule.tag.length >= 3 && t.slice(0, 2) === rule.tag.slice(0, 2))
-      );
-      if (!hasOverlap) {
-        inferred.push(rule.tag);
-      }
-    }
+  if (tags.length === 0) {
+    tags.push("常规待办");
   }
+  return tags.slice(0, 2);
+}
 
-  // Dynamic entity + action pairing
-  if (inferred.length === 0) {
-    const knownEntities = [
-      '中台', '数据中台', '业务中台', '前端', '后端', '网关', '支付', '订单', '结算', '风控', '会员',
-      '营销', '供应链', '仓储', '物流', '库存', '数据库', 'mysql', 'redis', 'k8s', '集群', '服务器',
-      '云资源', '机房', '域名', '证书', '用例', '代码', '架构', '需求', 'prd', '原型', '报表',
-      '发票', '合同', '供应商', '硬件', '算力', '面试', '招聘', '体检', '胃镜', '挂号', '门诊',
-      '机票', '酒店', '快递', '账单'
-    ];
-    const knownActions = [
-      '同步', '联调', '对接', '打通', '对齐', '重构', '改造', '演进', '迁移', '备份', '排查',
-      '修复', '压测', '验收', '评审', '审查', '发版', '灰度', '上线', '部署', '申报', '比价',
-      '采购', '报销', '审批', '对账', '核对', '复盘', '挂号', '预订', '采买'
-    ];
-
-    for (const ent of knownEntities) {
-      if (text.includes(ent)) {
-        for (const act of knownActions) {
-          if (text.includes(act)) {
-            const combined = `${ent}${act}`;
-            if (!inferred.includes(combined)) {
-              inferred.push(combined);
-              break;
-            }
-          }
-        }
-      }
-      if (inferred.length >= 2) break;
-    }
-  }
-
-  if (inferred.length === 0) {
-    const dynamicMatch = text.match(/(支付|订单|网关|中台|供应链|结算|机房|服务器|云资源|预算|用例|架构|合同|发票|论文|体检|机票)(改造|评审|排查|重构|申报|采购|迁移|比价|审批|测试|核算|检查|预订|同步|对接)/);
-    if (dynamicMatch && dynamicMatch[0]) inferred.push(dynamicMatch[0]);
-  }
-
-  // Fallback: Strip stop words and prepositions
-  if (inferred.length === 0) {
-    const cleaned = text
-      .replace(/(今天|明天|后天|大后天|昨晚|昨天|前天|上午|下午|晚上|早晨|早上|中午|夜里|这周|本周|下周|周[一二三四五六日天1-7]|\d+点|\d+分|点前|半前|分前|之后|之前|月底|月初|年中|年底)/g, '')
-      .replace(/(要和|要跟|要去|要给|要与|要同|要对|要把|要向|要|和|跟|与|同|给|对|把|向|从|在|让|去|帮|需|需要|想要|打算|准备|负责|协助|组织|安排|进行|推进|落实|完成|做好|搞定|处理|搞好|弄好|请|一起|共同|一下|一次|一番|这件|这个|那个|相关|等等|以及|部分|还有|一个|一份|一项)/g, '')
-      .replace(/[，。！？；：、\s]+/g, ' ')
-      .trim();
-
-    const segments = cleaned.split(' ').filter(s => s.length >= 2);
-    const forbiddenStarts = /^[要和跟同与给对把在从向让去到帮需想的得地了过着及]/;
-    const forbiddenEnds = /[了呢吧啊吗呀哈哦一下一次的得地]$/;
-    const blacklistedWords = ['工作', '测试', '生活', '学习', '其他', '待办', '任务', '事项', '日常'];
-
-    for (const seg of segments) {
-      const word = seg.slice(0, 4);
-      if (!forbiddenStarts.test(word) && !forbiddenEnds.test(word) && !blacklistedWords.includes(word) && word.length >= 2) {
-        inferred.push(word);
-        break;
-      }
-    }
-
-    if (inferred.length === 0) {
-      inferred.push('重点事项');
-    }
-  }
-
-  return inferred.slice(0, 2);
+function maskSecret(secret?: string): string {
+  if (!secret) return "(未提供)";
+  const s = secret.trim();
+  if (s.length <= 16) return "******";
+  return `${s.slice(0, 10)}...${s.slice(-6)} (长${s.length})`;
 }
 
 /**
- * Handle Jev Task Evaluation Endpoint
+ * Handle Task Evaluation Endpoint
+ * Supports:
+ * 1. Gemini 2.5 Flash-Lite / Flash (Structured JSON Output, thinkingBudget: 0)
+ * 2. OpenAI-compatible small models (Qwen-Turbo / DeepSeek / Groq, etc.)
+ * 3. TypeSafe Jev System One (discriminative engine, optional compatibility mode)
  */
 export async function handleJevEvaluate(req: any, res: any) {
   const requestStart = Date.now();
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+  res.setHeader("Access-Control-Allow-Origin", "*");
+  res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
 
-  if (req.method === 'OPTIONS') {
+  if (req.method === "OPTIONS") {
     return res.status(200).end();
   }
 
-  if (req.method !== 'POST') {
-    return res.status(405).json({ error: 'Method not allowed' });
+  if (req.method !== "POST") {
+    return res.status(405).json({ error: "Method not allowed" });
   }
 
   try {
-    const { text, apiKey, endpoint, triggerType, allowFallback, userTags, existingSchedule } = req.body || {};
-    if (!text || typeof text !== 'string') {
+    const {
+      text,
+      apiKey,
+      endpoint,
+      provider,
+      geminiApiKey,
+      geminiModel,
+      llmBaseUrl,
+      llmApiKey,
+      llmModel,
+      clientNowIso,
+      triggerType,
+      allowFallback,
+      userTags,
+      existingSchedule,
+      isTest
+    } = req.body || {};
+
+    if (!text || typeof text !== "string") {
       return res.status(400).json({ error: "Missing or invalid 'text' field" });
     }
 
+    const parsedRef = clientNowIso ? new Date(clientNowIso) : new Date();
+    const referenceDate = !isNaN(parsedRef.getTime()) ? parsedRef : new Date();
+
+    const userId = extractUserIdFromReq(req) || "default";
+    const userLedger = getPersonalTagLedger(userId);
+
+    const requestedProvider = (provider as AiProviderType) || undefined;
+    const effectiveProvider = resolveEffectiveProvider({
+      provider: requestedProvider,
+      geminiApiKey,
+      geminiModel,
+      llmBaseUrl,
+      llmApiKey,
+      llmModel,
+      jevApiKey: apiKey,
+      jevEndpoint: endpoint
+    });
+
+    // Build cache key (skip cache on explicit test probes)
+    const activeModelLabel =
+      effectiveProvider === "gemini"
+        ? (geminiModel || process.env.GEMINI_MODEL || "gemini-2.5-flash-lite")
+        : effectiveProvider === "openai-compatible"
+          ? (llmModel || process.env.LLM_MODEL || "qwen-turbo")
+          : effectiveProvider === "jev"
+            ? "jev-latest"
+            : "local";
+
+    const minuteBucket = Math.floor(referenceDate.getTime() / 60_000);
+    const scheduleHash = Array.isArray(existingSchedule)
+      ? String(existingSchedule.length)
+      : "0";
+
+    const cacheKey = buildEvaluationCacheKey({
+      provider: effectiveProvider,
+      model: activeModelLabel,
+      text,
+      minuteBucket,
+      scheduleHash
+    });
+
+    if (!isTest) {
+      const cached = getCachedEvaluation(cacheKey);
+      if (cached) {
+        return res.json({
+          ...cached,
+          cached: true,
+          durationMs: Date.now() - requestStart
+        });
+      }
+    }
+
+    let lastGatewayError: string | null = null;
+    let sentPayload: any = null;
+
+    // ------------------------------------------------------------------
+    // Path A: Structured Small LLM (Gemini 2.5 or OpenAI-compatible)
+    // ------------------------------------------------------------------
+    if (effectiveProvider === "gemini" || effectiveProvider === "openai-compatible") {
+      try {
+        let callResult;
+
+        if (effectiveProvider === "gemini") {
+          const activeGeminiKey = (geminiApiKey && typeof geminiApiKey === "string" && geminiApiKey.trim())
+            ? geminiApiKey.trim()
+            : (process.env.GEMINI_API_KEY || "").trim();
+
+          if (!activeGeminiKey) {
+            throw new Error("未配置 GEMINI_API_KEY");
+          }
+
+          callResult = await callGeminiStructuredProvider(text, {
+            apiKey: activeGeminiKey,
+            model: geminiModel,
+            referenceDate,
+            userTags
+          });
+        } else {
+          // OpenAI-compatible provider (SSRF guard if client supplied custom URL)
+          let activeBaseUrl = (process.env.LLM_BASE_URL || "").trim();
+          let activeLlmKey = (process.env.LLM_API_KEY || "").trim();
+
+          if (llmBaseUrl && typeof llmBaseUrl === "string" && llmBaseUrl.trim()) {
+            if (!llmApiKey || typeof llmApiKey !== "string" || !llmApiKey.trim()) {
+              return res.status(403).json({
+                error: "安全拦截：客户端自定义 OpenAI 兼容接口地址时必须同时提供专属 API Key"
+              });
+            }
+            const urlCheck = validateExternalUrl(llmBaseUrl);
+            if (!urlCheck.valid || !urlCheck.normalized) {
+              return res.status(403).json({ error: urlCheck.error || "无效的接口地址" });
+            }
+            activeBaseUrl = urlCheck.normalized;
+            activeLlmKey = llmApiKey.trim();
+          } else if (llmApiKey && typeof llmApiKey === "string" && llmApiKey.trim()) {
+            activeLlmKey = llmApiKey.trim();
+          }
+
+          if (!activeBaseUrl || !activeLlmKey) {
+            throw new Error("未配置 OpenAI 兼容接口的 Base URL 或 API Key");
+          }
+
+          callResult = await callOpenAICompatibleProvider(text, {
+            baseUrl: activeBaseUrl,
+            apiKey: activeLlmKey,
+            model: llmModel,
+            referenceDate,
+            userTags
+          });
+        }
+
+        const { extraction, provider: usedProvider, model: usedModel, durationMs } = callResult;
+
+        const solved = solveTemporalAndSchedule(
+          extraction.temporal,
+          extraction.category,
+          extraction.urgencyLevel,
+          referenceDate,
+          existingSchedule
+        );
+
+        for (const tag of extraction.tags) {
+          if (tag !== "常规待办" && tag !== "重点事项") {
+            userLedger.recordTagUsage(tag, "jev_minted");
+          }
+        }
+
+        const sourceLabel = usedProvider === "gemini"
+          ? "gemini-2.5-structured"
+          : "openai-compatible-structured";
+
+        const responseBody = {
+          cleanTitle: extraction.cleanTitle,
+          category: extraction.category,
+          urgencyScore: solved.urgencyScore,
+          tags: extraction.tags,
+          dueDate: solved.dueDate,
+          dueDateIso: solved.dueDateIso,
+          dueTimestamp: solved.dueTimestamp,
+          durationMinutes: solved.durationMinutes,
+          needsCleanup: Boolean(extraction.needsCleanup),
+          freeWindowSummary: solved.freeWindowSummary,
+          confidence: 0.96,
+          source: sourceLabel,
+          provider: usedProvider,
+          model: usedModel,
+          durationMs,
+          evolvingLedgerStats: userLedger.getStats()
+        };
+
+        if (!isTest) {
+          setCachedEvaluation(cacheKey, responseBody);
+        }
+
+        writeJevLogEntry({
+          triggerType,
+          inputText: text,
+          targetEndpoint: `${usedProvider}:${usedModel}`,
+          apiKeyMasked: maskSecret(
+            usedProvider === "gemini"
+              ? (geminiApiKey || process.env.GEMINI_API_KEY)
+              : (llmApiKey || process.env.LLM_API_KEY)
+          ),
+          status: "SUCCESS",
+          statusCode: 200,
+          durationMs,
+          result: responseBody
+        });
+
+        return res.json(responseBody);
+      } catch (llmErr: any) {
+        lastGatewayError = llmErr?.message || String(llmErr);
+        console.warn(`⚠️ [${effectiveProvider} 解析异常]:`, lastGatewayError);
+
+        if (isTest) {
+          return res.status(502).json({
+            error: `${effectiveProvider} (${activeModelLabel}): ${lastGatewayError}`,
+            source: "provider-error"
+          });
+        }
+      }
+    }
+
+    // ------------------------------------------------------------------
+    // Path B: TypeSafe Jev System One (Compatibility / Explicit Mode)
+    // ------------------------------------------------------------------
     const ALLOWED_JEV_ENDPOINTS = [
       "https://api.typesafe.ai/v1/systemone",
       "https://api.typesafe.ai/v1/preview"
@@ -240,132 +288,105 @@ export async function handleJevEvaluate(req: any, res: any) {
       if (ALLOWED_JEV_ENDPOINTS.includes(requestedEndpoint)) {
         targetEndpoint = requestedEndpoint;
       } else {
-        // SSRF & Credential Exfiltration Guard:
-        // 1. If not in whitelist, user MUST provide their own apiKey.
         if (!apiKey) {
-          return res.status(403).json({ error: "安全拦截：未列入官方白名单的第三方端点必须由客户端自行提供专属 API Key，禁止继承服务端全局 Key" });
+          return res.status(403).json({
+            error: "安全拦截：未列入官方白名单的第三方端点必须由客户端自行提供专属 API Key，禁止继承服务端全局 Key"
+          });
         }
-        // 2. Reject non-http protocols and internal / cloud metadata networks
-        try {
-          const parsed = new URL(requestedEndpoint);
-          if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
-            return res.status(403).json({ error: "安全拦截：仅支持 HTTP/HTTPS 协议" });
-          }
-          const host = parsed.hostname.toLowerCase();
-          if (
-            host === 'localhost' ||
-            host.endsWith('.localhost') ||
-            host === '127.0.0.1' ||
-            host.startsWith('127.') ||
-            host === '0.0.0.0' ||
-            host === '::1' ||
-            host === '[::1]' ||
-            host === '169.254.169.254' ||
-            host.startsWith('10.') ||
-            host.startsWith('192.168.') ||
-            /^172\.(1[6-9]|2\d|3[01])\./.test(host) ||
-            host.startsWith('fc00:') ||
-            host.startsWith('fe80:')
-          ) {
-            return res.status(403).json({ error: "安全拦截：禁止访问内网或云元数据服务地址" });
-          }
-          targetEndpoint = requestedEndpoint;
-        } catch {
-          return res.status(400).json({ error: "无效的目标端点 URL" });
+        const check = validateExternalUrl(requestedEndpoint);
+        if (!check.valid || !check.normalized) {
+          return res.status(check.error?.includes("无效") ? 400 : 403).json({
+            error: check.error || "无效的目标端点 URL"
+          });
         }
+        targetEndpoint = check.normalized;
       }
     }
 
     const isWhitelisted = ALLOWED_JEV_ENDPOINTS.includes(targetEndpoint);
-    const activeApiKey = apiKey ? apiKey.trim() : (isWhitelisted ? (process.env.JEV_API_KEY || process.env.VERCEL_AI_GATEWAY_KEY) : undefined);
-    const maskedKey = activeApiKey ? `${activeApiKey.slice(0, 10)}...${activeApiKey.slice(-6)} (长${activeApiKey.length})` : '(未提供)';
+    const activeJevKey = apiKey
+      ? apiKey.trim()
+      : (isWhitelisted ? (process.env.JEV_API_KEY || process.env.VERCEL_AI_GATEWAY_KEY) : undefined);
+    const maskedJevKey = maskSecret(activeJevKey);
 
-    let lastGatewayError: string | null = null;
-    let sentPayload: any = null;
+    const parsedTemporal = parseChineseDateTime(text, referenceDate);
+    const deterministicTitle = cleanTaskTitle(text, parsedTemporal.matchedSpans);
+    const needsTimeRecommendation = !(parsedTemporal.hasDate && parsedTemporal.hasExplicitTime);
 
-    // User-scoped tag ledger
-    const userId = extractUserIdFromReq(req) || 'default';
-    const userLedger = getPersonalTagLedger(userId);
-
-    // 1. Build dynamic tag criteria (user custom tags + input-extracted keywords + baseline)
-    const matterTagCriteria = buildDynamicTagCriteria(userTags, text, userLedger);
-
-    // 2. Build schedule-aware context and dynamic target_hour criteria with conflict badges
-    const { enrichedState, targetHourCriteria, freeWindowSummary } = buildScheduleContextAndHourCriteria(existingSchedule, text);
-
-    // 3. Build dynamic clean title criteria and candidates
-    const { criteria: titleCriteria, defaultTitle } = buildDynamicTitleCriteria(text);
-
-    if (activeApiKey) {
+    if (effectiveProvider === "jev" && activeJevKey) {
       try {
+        const matterTagCriteria = buildDynamicTagCriteria(userTags, text, userLedger);
+        const { enrichedState, targetHourCriteria, freeWindowSummary } =
+          buildScheduleContextAndHourCriteria(existingSchedule, text, referenceDate);
+
+        const questions: Record<string, any> = {
+          category: {
+            type: "choice",
+            instructions: "该待办事项应该属于哪个执行时机分类？",
+            criteria: {
+              "即刻完成": "今天内需做完、紧急重要事项",
+              "近期完成": "本周或几天内需处理推进的事项",
+              "规划待办": "未来计划、长期目标或随时可做的事项"
+            }
+          },
+          matter_tag: {
+            type: "choice",
+            instructions: "该待办事项最匹配的业务事件、技术领域或【核心主体系统/平台】标签是什么？（若任务明确提及某系统、平台、组件或业务主体，优先选取该主体系统标签）：",
+            criteria: matterTagCriteria
+          },
+          urgency_score: {
+            type: "score",
+            instructions: "该任务的紧迫程度评分（0为极低缓，4为极度紧迫）",
+            criteria: [
+              "极低缓，随时可做",
+              "低缓，非紧急",
+              "常规，正常推进",
+              "紧迫，需要尽快处理",
+              "极度紧迫，必须马上处理"
+            ]
+          },
+          needs_cleanup: {
+            type: "noul",
+            instructions: "该任务是否属于无实质意义的过期或冗余任务，建议清理或归档？重要辨析准则：不同时间段或不同日期的同类任务属于不同时段的独立日程安排，绝非冗余或重复任务。"
+          }
+        };
+
+        if (needsTimeRecommendation) {
+          questions.time_scope = {
+            type: "choice",
+            instructions: "根据任务内容判断，该待办事项应该安排在何时完成？",
+            criteria: {
+              "今天": "今天内需要处理或完成（包括今天上午、下午、今晚、立即、马上）",
+              "明天": "明天需要处理或推进（包括明早、明晚）",
+              "后天": "后天需要处理或推进",
+              "本周内": "本周内某个工作日（周一至周五、周末前）",
+              "下周": "下周需要推进处理的事项",
+              "长期规划": "下个月、下半年、明年或长期未来规划",
+              "随时待办": "未指定具体日期或随时可做的事项"
+            }
+          };
+          questions.time_slot = {
+            type: "choice",
+            instructions: "该任务是否有明确的执行时段倾向？（优先选择未冲突的空闲时段）",
+            criteria: {
+              "上午": "上午时段（08:00 - 12:00）",
+              "中午": "中午时段（12:00 - 13:00）",
+              "下午": "下午时段（13:00 - 18:00）",
+              "晚上": "晚间时段（18:00 - 23:00）",
+              "全天灵活": "全天任意时间或未指定特定时段"
+            }
+          };
+          questions.target_hour = {
+            type: "choice",
+            instructions: "结合今日日程占用与空闲时段，为该任务推荐选择最佳执行开始点钟（优先避开冲突安排在空闲窗口；若任务无需固定钟点可全天灵活推进请选未指定）：",
+            criteria: targetHourCriteria
+          };
+        }
+
         const payload = {
           model: "jev-latest",
           state: enrichedState,
-          questions: {
-            task_title: {
-              type: "choice",
-              instructions: "请从以下候选名称中挑选出最适合作待办卡片名称的标题（核心语义完整、精简准确、去除时间、标签与口语修饰）：",
-              criteria: titleCriteria
-            },
-            category: {
-              type: "choice",
-              instructions: "该待办事项应该属于哪个执行时机分类？",
-              criteria: {
-                "即刻完成": "今天内需做完、紧急重要事项",
-                "近期完成": "本周或几天内需处理推进的事项",
-                "规划待办": "未来计划、长期目标或随时可做的事项"
-              }
-            },
-            matter_tag: {
-              type: "choice",
-              instructions: "该待办事项最匹配的业务事件、技术领域或【核心主体系统/平台】标签是什么？（若任务明确提及某系统、平台、组件或业务主体，优先选取该主体系统标签）：",
-              criteria: matterTagCriteria
-            },
-            time_scope: {
-              type: "choice",
-              instructions: "根据任务内容判断，该待办事项应该安排在何时完成？",
-              criteria: {
-                "今天": "今天内需要处理或完成（包括今天上午、下午、今晚、立即、马上）",
-                "明天": "明天需要处理或推进（包括明早、明晚）",
-                "后天": "后天需要处理或推进",
-                "本周内": "本周内某个工作日（周一至周五、周末前）",
-                "下周": "下周需要推进处理的事项",
-                "长期规划": "下个月、下半年、明年或长期未来规划",
-                "随时待办": "未指定具体日期或随时可做的事项"
-              }
-            },
-            time_slot: {
-              type: "choice",
-              instructions: "该任务是否有明确的执行时段倾向？（优先选择未冲突的空闲时段）",
-              criteria: {
-                "上午": "上午时段（08:00 - 12:00）",
-                "中午": "中午时段（12:00 - 13:00）",
-                "下午": "下午时段（13:00 - 18:00）",
-                "晚上": "晚间时段（18:00 - 23:00）",
-                "全天灵活": "全天任意时间或未指定特定时段"
-              }
-            },
-            target_hour: {
-              type: "choice",
-              instructions: "结合今日日程占用与空闲时段，为该任务推荐选择最佳执行开始点钟（优先避开冲突安排在空闲窗口；若任务无需固定钟点可全天灵活推进请选未指定）：",
-              criteria: targetHourCriteria
-            },
-            urgency_score: {
-              type: "score",
-              instructions: "该任务的紧迫程度评分（0为极低缓，4为极度紧迫）",
-              criteria: [
-                "极低缓，随时可做",
-                "低缓，非紧急",
-                "常规，正常推进",
-                "紧迫，需要尽快处理",
-                "极度紧迫，必须马上处理"
-              ]
-            },
-            needs_cleanup: {
-              type: "noul",
-              instructions: "该任务是否属于无实质意义的过期或冗余任务，建议清理或归档？重要辨析准则：不同时间段或不同日期的同类任务属于不同时段的独立日程安排，绝非冗余或重复任务。"
-            }
-          }
+          questions
         };
         sentPayload = payload;
 
@@ -374,7 +395,7 @@ export async function handleJevEvaluate(req: any, res: any) {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
-            "Authorization": `Bearer ${activeApiKey}`
+            "Authorization": `Bearer ${activeJevKey}`
           },
           body: JSON.stringify(payload)
         });
@@ -383,13 +404,8 @@ export async function handleJevEvaluate(req: any, res: any) {
         if (jevRes.ok) {
           const data = await jevRes.json();
           const answers = data.answers || {};
-
-          // Clean title
-          const chosenTitle = answers.task_title?.choice || answers.task_title?.value;
-          const cleanTitle = (chosenTitle && titleCriteria[chosenTitle]) ? chosenTitle : defaultTitle;
-
           const category = answers.category?.choice || answers.category?.value || answers.category || "即刻完成";
-          
+
           let urgencyScore = 0.8;
           const scoreVal = typeof answers.urgency_score === "number"
             ? answers.urgency_score
@@ -398,112 +414,108 @@ export async function handleJevEvaluate(req: any, res: any) {
             urgencyScore = scoreVal > 1 ? Math.min(1, Math.max(0, scoreVal / 4)) : scoreVal;
           }
 
-          // 1. Tags directly powered by Jev & Subject Entity Recognition
-          const explicitTags: string[] = [];
-          const tagRegex = /#([\u4e00-\u9fa5\w-]+)/g;
-          let tm;
-          while ((tm = tagRegex.exec(text)) !== null) {
-            if (!explicitTags.includes(tm[1])) explicitTags.push(tm[1]);
-          }
-
+          const explicitTags = extractExplicitHashTags(text);
           const jevTags = [...explicitTags];
+          const addTagIfDistinct = (candidate: string, maxLen = 3) => {
+            if (!candidate || candidate === "常规待办" || jevTags.length >= maxLen) return;
+            const hasOverlap = jevTags.some(t => t === candidate || t.includes(candidate) || candidate.includes(t));
+            if (!hasOverlap) jevTags.push(candidate);
+          };
 
-          // A. High-precision Subject & System Entities recognized from text
-          const subjectEntities = extractSubjectEntities(text);
-          for (const entity of subjectEntities) {
-            if (jevTags.length >= 3) break;
-            if (!jevTags.includes(entity) && entity !== "常规待办") {
-              jevTags.push(entity);
-            }
+          if (answers.matter_tag?.choice) {
+            addTagIfDistinct(answers.matter_tag.choice, 3);
           }
-
-          // B. Primary Jev domain / matter choice
-          const primaryJevTag = answers.matter_tag?.choice;
-          if (primaryJevTag && primaryJevTag !== "常规待办" && !jevTags.includes(primaryJevTag)) {
-            if (jevTags.length < 3) {
-              jevTags.push(primaryJevTag);
-            }
-          }
-
-          // C. Probabilities from Jev
           const probs = answers.matter_tag?.probabilities || {};
           for (const [tName, prob] of Object.entries(probs)) {
             if (jevTags.length >= 3) break;
-            if (typeof prob === "number" && prob >= 0.2 && tName !== "常规待办" && !jevTags.includes(tName)) {
-              jevTags.push(tName);
+            if (typeof prob === "number" && prob >= 0.28) {
+              addTagIfDistinct(tName, 3);
             }
           }
-
-          // D. Pair core subject with concrete business action if only 1 tag is populated
           if (jevTags.length < 2) {
-            const domainKws = extractDomainKeywords(text);
-            for (const dKw of domainKws) {
-              if (jevTags.length >= 2) break;
-              if (!jevTags.includes(dKw) && dKw !== "常规待办") {
-                jevTags.push(dKw);
-              }
+            for (const entity of extractSubjectEntities(text)) {
+              addTagIfDistinct(entity, 2);
             }
           }
-
+          if (jevTags.length < 2) {
+            for (const dKw of extractDomainKeywords(text)) {
+              addTagIfDistinct(dKw, 2);
+            }
+          }
           if (jevTags.length === 0) jevTags.push("常规待办");
 
-          // Record evolved tags in user ledger
           for (const tag of jevTags) {
             if (tag !== "常规待办") {
-              userLedger.recordTagUsage(tag, 'jev_minted');
+              userLedger.recordTagUsage(tag, "jev_minted");
             }
           }
 
-          // 2. Task Time directly powered by Jev
-          const chosenTimeScope = answers.time_scope?.choice || answers.time_scope?.value;
-          const chosenTimeSlot = answers.time_slot?.choice || answers.time_slot?.value;
-          const chosenTargetHour = answers.target_hour?.choice || answers.target_hour?.value;
-
-          const { dueDate, dueDateIso, dueTimestamp } = resolveJevDateTime(
-            chosenTimeScope, 
-            chosenTimeSlot, 
-            chosenTargetHour,
-            text
+          const { dueDate, dueDateIso, dueTimestamp, durationMinutes } = resolveJevDateTime(
+            answers.time_scope?.choice || answers.time_scope?.value,
+            answers.time_slot?.choice || answers.time_slot?.value,
+            answers.target_hour?.choice || answers.target_hour?.value,
+            text,
+            referenceDate,
+            parsedTemporal
           );
 
           const cleanupProb = answers.needs_cleanup?.probability ?? 0;
           const confidence = data.confidence ?? 0.96;
 
-          writeJevLogEntry({
-            triggerType,
-            inputText: text,
-            targetEndpoint,
-            apiKeyMasked: maskedKey,
-            status: "SUCCESS",
-            statusCode: 200,
-            durationMs: gatewayDuration,
-            requestPayload: payload,
-            result: { cleanTitle, category, urgencyScore, tags: jevTags, dueDate, dueTimestamp, confidence, source: "typesafe-jev-systemone" }
-          });
-
-          return res.json({
-            cleanTitle,
+          const responseBody = {
+            cleanTitle: deterministicTitle,
             category,
             urgencyScore,
             tags: jevTags,
             dueDate,
             dueDateIso,
             dueTimestamp,
+            durationMinutes,
             needsCleanup: cleanupProb > 0.6,
-            freeWindowSummary,
+            freeWindowSummary: needsTimeRecommendation ? freeWindowSummary : undefined,
             confidence,
             rawJevAnswers: answers,
             source: "typesafe-jev-systemone",
+            provider: "jev",
+            model: "jev-latest",
             requestPayload: payload,
             durationMs: gatewayDuration,
             evolvingLedgerStats: userLedger.getStats()
+          };
+
+          if (!isTest) {
+            setCachedEvaluation(cacheKey, responseBody);
+          }
+
+          writeJevLogEntry({
+            triggerType,
+            inputText: text,
+            targetEndpoint,
+            apiKeyMasked: maskedJevKey,
+            status: "SUCCESS",
+            statusCode: 200,
+            durationMs: gatewayDuration,
+            requestPayload: payload,
+            result: {
+              cleanTitle: deterministicTitle,
+              category,
+              urgencyScore,
+              tags: jevTags,
+              dueDate,
+              dueTimestamp,
+              durationMinutes,
+              confidence,
+              source: "typesafe-jev-systemone"
+            }
           });
+
+          return res.json(responseBody);
         } else {
           const errBody = await jevRes.text();
           lastGatewayError = `HTTP ${jevRes.status}: ${errBody}`;
-          console.warn(`⚠️ [网关响应异常]: HTTP ${jevRes.status} (${gatewayDuration}ms) - ${errBody.slice(0, 180)}`);
+          console.warn(`⚠️ [Jev 网关异常]: HTTP ${jevRes.status} (${gatewayDuration}ms) - ${errBody.slice(0, 180)}`);
 
-          if (req.body?.isTest) {
+          if (isTest) {
             let msg = errBody;
             try {
               const parsed = JSON.parse(errBody);
@@ -517,18 +529,20 @@ export async function handleJevEvaluate(req: any, res: any) {
         }
       } catch (fetchErr: any) {
         lastGatewayError = fetchErr?.message || String(fetchErr);
-        console.warn("⚠️ [网关连接异常]:", lastGatewayError);
+        console.warn("⚠️ [Jev 网关连接异常]:", lastGatewayError);
       }
     }
 
-    // Fallback handling
+    // ------------------------------------------------------------------
+    // Fallback Handling
+    // ------------------------------------------------------------------
     if (allowFallback !== true) {
-      const errMsg = lastGatewayError || "未配置有效 JEV_API_KEY，且已在设置中关闭本地降级";
+      const errMsg = lastGatewayError || "未配置有效 AI 引擎密钥（GEMINI_API_KEY / LLM_API_KEY / JEV_API_KEY），且已在设置中关闭本地降级";
       writeJevLogEntry({
         triggerType,
         inputText: text,
         targetEndpoint,
-        apiKeyMasked: maskedKey,
+        apiKeyMasked: maskedJevKey,
         status: "FAILED (Fallback disabled)",
         statusCode: 502,
         durationMs: Date.now() - requestStart,
@@ -537,71 +551,71 @@ export async function handleJevEvaluate(req: any, res: any) {
       });
       return res.status(502).json({
         error: errMsg,
-        source: "jev-failed",
+        source: "ai-failed",
         allowFallback: false
       });
     }
 
-    // Cherry Local Calibrated Engine fallback
+    // Minimal deterministic local fallback
     const lower = text.toLowerCase();
     let category = "近期完成";
-    let urgencyScore = 0.5;
+    let urgencyScore = 0.55;
 
     const hasFutureDay = /(明天|明早|明晚|后天|这周|本周|下周)/.test(lower);
     const isPastDay = /(昨天|昨日|昨晚|昨早|前天|前日|前晚|大前天|上周|上星期)/.test(lower);
-    const isUrgentIncident = /(宕机|502|故障|报警|告警|严重)/.test(lower);
+    const isUrgent = /(宕机|502|故障|报警|告警|严重|紧急|马上|立即|今天|今晚)/.test(lower);
 
-    if (!isPastDay && (!hasFutureDay || isUrgentIncident) && /(今天|今晚|下午|上午|马上|立即|紧急|现在|开会|交差|deadline|宕机|告警|报警|502|卡点|阻塞|故障|冒烟)/.test(lower)) {
+    if (!isPastDay && (!hasFutureDay || isUrgent) && isUrgent) {
       category = "即刻完成";
-      urgencyScore = /(紧急|重要|严重|今天内|宕机|502|高危|告警|报警|生产环境|故障)/.test(lower) ? 0.98 : 0.92;
-    } else if (/(下个月|明年|长远|有空|闲暇|抽空|规划|梦想|想学|下半年|架构演进|储备|远期)/.test(lower)) {
+      urgencyScore = /(紧急|严重|宕机|502|高危|告警|故障)/.test(lower) ? 0.95 : 0.85;
+    } else if (/(下个月|明年|长远|有空|抽空|规划|想学|下半年|远期)/.test(lower)) {
       category = "规划待办";
       urgencyScore = 0.25;
-    } else {
-      category = "近期完成";
-      urgencyScore = /(采购|预算|评审|用例|例会|周五|周四|本周)/.test(lower) ? 0.72 : 0.65;
     }
 
-    const specificTags = await generateSpecificMatterTags(text, req.body?.geminiApiKey);
-    for (const t of specificTags) {
-      userLedger.recordTagUsage(t, 'jev_minted');
+    const fallbackTags = await generateSpecificMatterTags(text);
+    for (const t of fallbackTags) {
+      if (t !== "常规待办") {
+        userLedger.recordTagUsage(t, "jev_minted");
+      }
     }
     const totalElapsed = Date.now() - requestStart;
-
-    const localTime = resolveJevDateTime(text);
+    const localTime = resolveJevDateTime(undefined, undefined, undefined, text, referenceDate, parsedTemporal);
 
     writeJevLogEntry({
       triggerType,
       inputText: text,
-      targetEndpoint,
-      apiKeyMasked: maskedKey,
+      targetEndpoint: "local-fallback",
+      apiKeyMasked: "(local)",
       status: "FALLBACK (Cherry Local Engine)",
       durationMs: totalElapsed,
       requestPayload: sentPayload,
-      result: { 
-        cleanTitle: defaultTitle, 
-        category, 
-        urgencyScore, 
-        tags: specificTags, 
+      result: {
+        cleanTitle: deterministicTitle,
+        category,
+        urgencyScore,
+        tags: fallbackTags,
         dueDate: localTime.dueDate,
         dueTimestamp: localTime.dueTimestamp,
-        source: "cherry-calibrated-local" 
+        durationMinutes: localTime.durationMinutes,
+        source: "cherry-calibrated-local"
       },
       error: lastGatewayError || "Fallback to Cherry local engine"
     });
 
     return res.json({
-      cleanTitle: defaultTitle,
+      cleanTitle: deterministicTitle,
       category,
       urgencyScore,
-      tags: specificTags,
+      tags: fallbackTags,
       dueDate: localTime.dueDate,
       dueDateIso: localTime.dueDateIso,
       dueTimestamp: localTime.dueTimestamp,
-      confidence: 0.93,
+      durationMinutes: localTime.durationMinutes,
+      confidence: 0.85,
       source: "cherry-calibrated-local",
+      provider: "fallback",
       gatewayError: lastGatewayError,
-      requestPayload: sentPayload,
       durationMs: totalElapsed
     });
   } catch (err: any) {
@@ -638,7 +652,7 @@ export function handleJevLogs(req: any, res: any) {
  * Handle Jev User-Scoped Tag Ledger Stats
  */
 export function handleJevTagLedger(req: any, res: any) {
-  const userId = extractUserIdFromReq(req) || 'default';
+  const userId = extractUserIdFromReq(req) || "default";
   const ledger = getPersonalTagLedger(userId);
   return res.json({
     stats: ledger.getStats(),

@@ -1,8 +1,9 @@
 import React from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { X, CheckCircle2, Circle, Clock, Tag, Zap, CalendarDays, Compass, FileText, Check } from 'lucide-react';
+import { X, CheckCircle2, Circle, Clock, FileText, Check } from 'lucide-react';
 import { TaskSnapshot } from '../types/operationLog';
 import { TaskCategory } from '../types';
+import { BACKDROP_VARIANTS, SHEET_VARIANTS } from '../design/motion';
 
 interface TaskSnapshotModalProps {
   isOpen: boolean;
@@ -49,41 +50,35 @@ export const TaskSnapshotModal: React.FC<TaskSnapshotModalProps> = ({
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-[130] flex items-center justify-center p-3 sm:p-4">
-        {/* Soft Scrim Backdrop */}
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          onClick={onClose}
-          className="fixed inset-0 bg-black/60 backdrop-blur-sm"
-        />
-
+      <motion.div
+        variants={BACKDROP_VARIANTS}
+        initial="hidden"
+        animate="visible"
+        exit="exit"
+        onClick={onClose}
+        className="fixed inset-0 z-[130] flex items-center justify-center p-3 sm:p-4 bg-black/45 backdrop-blur-md"
+      >
         {/* Modal Window */}
         <motion.div
-          initial={{ opacity: 0, scale: 0.95, y: 10 }}
-          animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.95, y: 10 }}
-          transition={{ duration: 0.2, ease: 'easeOut' }}
-          className="relative w-full max-w-lg rounded-2xl border border-[var(--border-medium)] flex flex-col max-h-[85vh] overflow-hidden shadow-2xl z-10"
-          style={{
-            backgroundColor: 'var(--bg-drawer)',
-            color: 'var(--text-main)',
-            boxShadow: '0 25px 60px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.1)'
-          }}
+          variants={SHEET_VARIANTS}
+          initial="hidden"
+          animate="visible"
+          exit="exit"
+          onClick={(e) => e.stopPropagation()}
+          className="ios-glass relative w-full max-w-lg rounded-[22px] border-[0.5px] border-[var(--border-medium)] shadow-[var(--shadow-sheet)] flex flex-col max-h-[85vh] overflow-hidden text-[var(--text-main)]"
         >
           {/* Header */}
-          <div className="p-4 border-b border-[var(--border-subtle)] flex items-start justify-between shrink-0 bg-[var(--chip-bg)]/40">
-            <div>
+          <div className="px-5 py-3.5 border-b-[0.5px] border-[var(--border-hairline)] flex items-start justify-between shrink-0">
+            <div className="min-w-0 pr-2">
               <div className="flex items-center gap-2">
-                <div className="w-6 h-6 rounded-lg bg-emerald-500/20 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0">
-                  <FileText className="w-3.5 h-3.5" />
+                <div className="w-6 h-6 rounded-lg bg-emerald-500/12 border-[0.5px] border-emerald-500/25 flex items-center justify-center text-[var(--accent-emerald)] shrink-0">
+                  <FileText className="w-3.5 h-3.5" strokeWidth={1.65} />
                 </div>
-                <h3 className="text-sm font-semibold text-[var(--text-main)] truncate max-w-[280px] sm:max-w-md">
+                <h3 className="text-[16px] leading-[22px] font-semibold tracking-[-0.015em] text-[var(--text-main)] truncate max-w-[280px] sm:max-w-md">
                   {title}
                 </h3>
               </div>
-              <div className="flex items-center gap-2.5 mt-1 text-[11px] text-[var(--text-sub)]">
+              <div className="flex items-center gap-2 mt-1 text-[11px] text-[var(--text-sub)] tabular-nums">
                 {timestamp && <span>{formatTime(timestamp)}</span>}
                 {timestamp && <span>·</span>}
                 <span>共涉及 <b className="text-[var(--text-main)]">{tasks.length}</b> 项待办</span>
@@ -99,15 +94,15 @@ export const TaskSnapshotModal: React.FC<TaskSnapshotModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="p-1 rounded-lg hover:bg-[var(--chip-hover)] text-[var(--text-faint)] hover:text-[var(--text-main)] transition-colors shrink-0"
+              className="w-7 h-7 rounded-full bg-[var(--chip-bg)] hover:bg-[var(--chip-hover)] text-[var(--text-sub)] hover:text-[var(--text-main)] flex items-center justify-center transition-colors shrink-0 cursor-pointer"
               title="关闭"
             >
-              <X className="w-4 h-4" />
+              <X className="w-3.5 h-3.5" strokeWidth={1.65} />
             </button>
           </div>
 
           {/* Task Snapshot List */}
-          <div className="p-4 overflow-y-auto space-y-2.5 flex-1 min-h-[160px]">
+          <div className="p-4 overflow-y-auto space-y-2 flex-1 min-h-[160px]">
             {tasks.length === 0 ? (
               <div className="text-center py-8 text-xs text-[var(--text-faint)]">
                 暂无关联的任务记录
@@ -118,15 +113,15 @@ export const TaskSnapshotModal: React.FC<TaskSnapshotModalProps> = ({
                 return (
                   <div
                     key={`${task.id}-${idx}`}
-                    className="p-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--chip-bg)]/60 hover:bg-[var(--chip-bg)] transition-colors flex flex-col gap-1.5"
+                    className="p-3 rounded-[14px] border-[0.5px] border-[var(--border-hairline)] bg-[var(--bg-card)]/75 hover:bg-[var(--bg-card)] transition-colors flex flex-col gap-1.5 shadow-[var(--shadow-card)]"
                   >
                     <div className="flex items-start gap-2.5 justify-between">
                       <div className="flex items-start gap-2 min-w-0">
                         <div className="mt-0.5 shrink-0">
                           {task.completed ? (
-                            <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                            <CheckCircle2 className="w-4 h-4 text-[var(--accent-emerald)]" strokeWidth={1.65} />
                           ) : (
-                            <Circle className="w-4 h-4 text-[var(--text-faint)]" />
+                            <Circle className="w-4 h-4 text-[var(--text-faint)]" strokeWidth={1.65} />
                           )}
                         </div>
                         <span
@@ -140,8 +135,8 @@ export const TaskSnapshotModal: React.FC<TaskSnapshotModalProps> = ({
 
                       {/* Action Note Tag */}
                       {task.actionNote && (
-                        <span className="shrink-0 text-[10px] font-medium px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/25 flex items-center gap-1">
-                          <Check className="w-2.5 h-2.5" />
+                        <span className="shrink-0 text-[10px] font-medium px-2 py-0.5 rounded-full bg-emerald-500/12 text-[var(--accent-emerald)] border-[0.5px] border-emerald-500/25 flex items-center gap-1">
+                          <Check className="w-2.5 h-2.5" strokeWidth={1.65} />
                           <span>{task.actionNote}</span>
                         </span>
                       )}
@@ -149,13 +144,13 @@ export const TaskSnapshotModal: React.FC<TaskSnapshotModalProps> = ({
 
                     {/* Metadata Footer */}
                     <div className="flex flex-wrap items-center gap-1.5 pl-6 text-[10px] text-[var(--text-sub)]">
-                      <span className={`px-1.5 py-0.2 rounded border font-medium ${catMeta.color}`}>
+                      <span className={`px-1.5 py-0.5 rounded-md border-[0.5px] font-medium ${catMeta.color}`}>
                         {catMeta.label}
                       </span>
 
                       {task.dueDate && (
-                        <span className="flex items-center gap-1 text-[var(--text-faint)]">
-                          <Clock className="w-2.5 h-2.5" />
+                        <span className="flex items-center gap-1 text-[var(--text-faint)] tabular-nums">
+                          <Clock className="w-2.5 h-2.5" strokeWidth={1.65} />
                           <span>{task.dueDate}</span>
                         </span>
                       )}
@@ -177,17 +172,17 @@ export const TaskSnapshotModal: React.FC<TaskSnapshotModalProps> = ({
           </div>
 
           {/* Footer */}
-          <div className="p-3 border-t border-[var(--border-subtle)] flex items-center justify-end bg-[var(--chip-bg)]/30 shrink-0">
+          <div className="px-5 py-3 border-t-[0.5px] border-[var(--border-hairline)] flex items-center justify-end shrink-0">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-1.5 rounded-xl bg-[var(--chip-bg)] hover:bg-[var(--chip-hover)] text-xs font-medium text-[var(--text-main)] border border-[var(--chip-border)] transition-colors"
+              className="px-4 py-1.5 rounded-xl bg-[var(--chip-bg)] hover:bg-[var(--chip-hover)] text-xs font-medium text-[var(--text-main)] border-[0.5px] border-[var(--border-hairline)] transition-colors cursor-pointer"
             >
               关闭
             </button>
           </div>
         </motion.div>
-      </div>
+      </motion.div>
     </AnimatePresence>
   );
 };

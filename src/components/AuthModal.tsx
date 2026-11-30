@@ -5,7 +5,6 @@ import {
   User, 
   Lock, 
   KeyRound, 
-  ShieldCheck, 
   CheckCircle2, 
   AlertCircle, 
   RefreshCw, 
@@ -14,6 +13,7 @@ import {
   LogOut 
 } from 'lucide-react';
 import { AuthUser, loginUser, registerUser } from '../utils/auth';
+import { BACKDROP_VARIANTS, SHEET_VARIANTS, SPRING_SNAPPY } from '../design/motion';
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -98,36 +98,44 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-md">
+    <AnimatePresence>
       <motion.div
-        initial={{ opacity: 0, scale: 0.95, y: 10 }}
-        animate={{ opacity: 1, scale: 1, y: 0 }}
-        exit={{ opacity: 0, scale: 0.95, y: 10 }}
-        className="acrylic-panel w-full max-w-sm rounded-2xl p-5 border border-[var(--border-medium)] shadow-2xl flex flex-col"
+        variants={BACKDROP_VARIANTS}
+        initial="hidden"
+        animate="visible"
+        exit="exit"
+        onClick={onClose}
+        className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/45 backdrop-blur-md"
       >
-        {/* Header */}
-        <div className="flex items-center justify-between pb-3 border-b border-[var(--border-subtle)]">
-          <div className="flex items-center gap-2">
-            <span className="p-1.5 rounded-lg bg-[var(--chip-bg)] text-[var(--text-main)] border border-[var(--chip-border)]">
-              <User className="w-4 h-4" />
-            </span>
-            <div>
-              <h3 className="text-sm font-semibold text-[var(--text-main)]">
+        <motion.div
+          variants={SHEET_VARIANTS}
+          initial="hidden"
+          animate="visible"
+          exit="exit"
+          onClick={(e) => e.stopPropagation()}
+          className="ios-glass w-full max-w-sm rounded-[22px] border-[0.5px] border-[var(--border-medium)] shadow-[var(--shadow-sheet)] flex flex-col overflow-hidden"
+        >
+          {/* Header */}
+          <div className="h-[52px] px-5 border-b-[0.5px] border-[var(--border-hairline)] flex items-center justify-between shrink-0">
+            <div className="flex items-center gap-2.5">
+              <span className="w-7 h-7 rounded-lg bg-[var(--chip-bg)] text-[var(--text-main)] border-[0.5px] border-[var(--border-hairline)] flex items-center justify-center">
+                <User className="w-3.5 h-3.5" strokeWidth={1.65} />
+              </span>
+              <h3 className="text-[16px] leading-[22px] font-semibold tracking-[-0.015em] text-[var(--text-main)]">
                 {currentUser && !isSwitchingAccount ? '用户账号管理' : (mode === 'login' ? '登录个人账号' : '注册专属账号')}
               </h3>
-              <p className="text-[10px] text-[var(--text-faint)]">
-                专属个人空间 · 私密安全存储
-              </p>
             </div>
+            <button
+              type="button"
+              onClick={onClose}
+              className="w-7 h-7 rounded-full bg-[var(--chip-bg)] hover:bg-[var(--chip-hover)] text-[var(--text-sub)] hover:text-[var(--text-main)] flex items-center justify-center transition-colors cursor-pointer"
+              title="关闭"
+            >
+              <X className="w-3.5 h-3.5" strokeWidth={1.65} />
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1 text-[var(--text-faint)] hover:text-[var(--text-main)] rounded-lg hover:bg-[var(--chip-bg)] transition-colors"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
+
+          <div className="px-5">
 
         {/* If already logged in and not explicitly switching accounts */}
         {currentUser && !isSwitchingAccount ? (
@@ -196,35 +204,34 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             )}
 
             {/* Mode Switcher Tabs */}
-            <div className="flex p-0.5 rounded-lg bg-[var(--bg-input)] border border-[var(--border-subtle)]">
-              <button
-                type="button"
-                onClick={() => {
-                  setMode('login');
-                  setErrorMessage(null);
-                }}
-                className={`flex-1 py-1.5 rounded-md text-xs font-medium transition-all ${
-                  mode === 'login'
-                    ? 'bg-[var(--chip-bg)] text-[var(--text-main)] shadow-sm font-semibold'
-                    : 'text-[var(--text-faint)] hover:text-[var(--text-main)]'
-                }`}
-              >
-                登录账号
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setMode('register');
-                  setErrorMessage(null);
-                }}
-                className={`flex-1 py-1.5 rounded-md text-xs font-medium transition-all ${
-                  mode === 'register'
-                    ? 'bg-[var(--chip-bg)] text-[var(--text-main)] shadow-sm font-semibold'
-                    : 'text-[var(--text-faint)] hover:text-[var(--text-main)]'
-                }`}
-              >
-                注册新用户
-              </button>
+            <div className="p-[3px] rounded-[12px] bg-[var(--chip-bg)] border-[0.5px] border-[var(--border-hairline)] flex items-center relative">
+              {(['login', 'register'] as const).map((m) => {
+                const isActive = mode === m;
+                return (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => {
+                      setMode(m);
+                      setErrorMessage(null);
+                    }}
+                    className={`relative flex-1 py-1.5 rounded-[9px] text-[12px] leading-[16px] tracking-[-0.01em] transition-colors cursor-pointer ${
+                      isActive
+                        ? 'text-[var(--text-main)] font-semibold'
+                        : 'text-[var(--text-sub)] hover:text-[var(--text-main)] font-medium'
+                    }`}
+                  >
+                    {isActive && (
+                      <motion.div
+                        layoutId="auth-mode-pill"
+                        transition={SPRING_SNAPPY}
+                        className="absolute inset-0 rounded-[9px] bg-[var(--bg-card)] shadow-[var(--shadow-card)] border-[0.5px] border-[var(--border-hairline)]"
+                      />
+                    )}
+                    <span className="relative z-10">{m === 'login' ? '登录账号' : '注册新用户'}</span>
+                  </button>
+                );
+              })}
             </div>
 
             {/* Username Input */}
@@ -320,7 +327,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             </div>
           </form>
         )}
+          </div>
       </motion.div>
-    </div>
+    </motion.div>
+    </AnimatePresence>
   );
 };

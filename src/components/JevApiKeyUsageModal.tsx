@@ -10,17 +10,16 @@ import {
   AlertTriangle,
   Clock,
   Zap,
-  Filter,
   Search,
   ChevronDown,
   ChevronUp,
   Cpu,
-  Layers,
   Copy,
   Check,
   ShieldCheck,
   CalendarCheck
 } from 'lucide-react';
+import { BACKDROP_VARIANTS, SHEET_VARIANTS } from '../design/motion';
 
 export interface JevLogRecord {
   id: string;
@@ -172,60 +171,49 @@ export const JevApiKeyUsageModal: React.FC<JevApiKeyUsageModalProps> = ({
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-[130] flex items-center justify-center p-3 sm:p-5">
-        {/* Backdrop Scrim */}
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          onClick={onClose}
-          className="fixed inset-0 bg-black/60 backdrop-blur-sm"
-        />
-
+      <motion.div
+        variants={BACKDROP_VARIANTS}
+        initial="hidden"
+        animate="visible"
+        exit="exit"
+        onClick={onClose}
+        className="fixed inset-0 z-[130] flex items-center justify-center p-3 sm:p-5 bg-black/45 backdrop-blur-md"
+      >
         {/* Modal Container */}
         <motion.div
-          initial={{ opacity: 0, scale: 0.96, y: 12 }}
-          animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.96, y: 12 }}
-          transition={{ duration: 0.22, ease: 'easeOut' }}
-          className="relative w-full max-w-2xl rounded-2xl border border-[var(--border-medium)] flex flex-col max-h-[88vh] overflow-hidden shadow-2xl z-10"
-          style={{
-            backgroundColor: 'var(--bg-drawer)',
-            color: 'var(--text-main)',
-            boxShadow: '0 25px 60px rgba(0,0,0,0.55), inset 0 1px 0 rgba(255,255,255,0.1)'
-          }}
+          variants={SHEET_VARIANTS}
+          initial="hidden"
+          animate="visible"
+          exit="exit"
+          onClick={(e) => e.stopPropagation()}
+          className="ios-glass relative w-full max-w-2xl rounded-[22px] border-[0.5px] border-[var(--border-medium)] shadow-[var(--shadow-sheet)] flex flex-col max-h-[88vh] overflow-hidden text-[var(--text-main)]"
         >
           {/* Header */}
-          <div className="p-4 border-b border-[var(--border-subtle)] flex items-center justify-between shrink-0 bg-[var(--chip-bg)]/40">
-            <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-xl bg-emerald-500/20 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0">
-                <KeyRound className="w-4 h-4" />
+          <div className="h-[52px] px-5 border-b-[0.5px] border-[var(--border-hairline)] flex items-center justify-between shrink-0">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-7 h-7 rounded-lg bg-emerald-500/12 border-[0.5px] border-emerald-500/25 flex items-center justify-center text-[var(--accent-emerald)] shrink-0">
+                <KeyRound className="w-3.5 h-3.5" strokeWidth={1.65} />
               </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <h3 className="text-sm font-semibold text-[var(--text-main)]">
-                    Jev API 使用量与调用审计
-                  </h3>
-                  <span className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 font-mono">
-                    <ShieldCheck className="w-3 h-3" />
-                    已绑定用户 Key
-                  </span>
-                </div>
-                <p className="text-[11px] text-[var(--text-sub)]">
-                  TypeSafe System One 大模型实时分析调用详情与耗时统计
-                </p>
+              <div className="flex items-center gap-2 min-w-0">
+                <h3 className="text-[16px] leading-[22px] font-semibold tracking-[-0.015em] text-[var(--text-main)] truncate">
+                  Jev API 使用量与调用审计
+                </h3>
+                <span className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/10 text-[var(--accent-emerald)] border-[0.5px] border-emerald-500/20 shrink-0">
+                  <ShieldCheck className="w-3 h-3" strokeWidth={1.65} />
+                  已绑定
+                </span>
               </div>
             </div>
 
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
                 onClick={fetchLogs}
                 disabled={isLoading}
-                className="p-1.5 rounded-lg hover:bg-[var(--chip-hover)] text-[var(--text-faint)] hover:text-[var(--text-main)] transition-colors text-xs flex items-center gap-1 disabled:opacity-50"
+                className="h-7 px-2 rounded-full hover:bg-[var(--chip-hover)] text-[var(--text-faint)] hover:text-[var(--text-main)] transition-colors text-xs flex items-center gap-1 disabled:opacity-50 cursor-pointer"
                 title="刷新日志"
               >
-                <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin text-emerald-400' : ''}`} />
+                <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin text-[var(--accent-emerald)]' : ''}`} strokeWidth={1.65} />
                 <span className="text-[11px] hidden sm:inline">刷新</span>
               </button>
               {records.length > 0 && (
@@ -233,19 +221,19 @@ export const JevApiKeyUsageModal: React.FC<JevApiKeyUsageModalProps> = ({
                   <button
                     type="button"
                     onClick={handleExportJson}
-                    className="p-1.5 rounded-lg hover:bg-[var(--chip-hover)] text-[var(--text-faint)] hover:text-[var(--text-main)] transition-colors text-xs flex items-center gap-1"
+                    className="h-7 px-2 rounded-full hover:bg-[var(--chip-hover)] text-[var(--text-faint)] hover:text-[var(--text-main)] transition-colors text-xs flex items-center gap-1 cursor-pointer"
                     title="导出为 JSON 格式"
                   >
-                    <Download className="w-3.5 h-3.5" />
+                    <Download className="w-3.5 h-3.5" strokeWidth={1.65} />
                     <span className="text-[11px] hidden sm:inline">导出</span>
                   </button>
                   <button
                     type="button"
                     onClick={handleClear}
-                    className="p-1.5 rounded-lg hover:bg-rose-500/10 text-[var(--text-faint)] hover:text-rose-400 transition-colors text-xs flex items-center gap-1"
+                    className="h-7 px-2 rounded-full hover:bg-rose-500/10 text-[var(--text-faint)] hover:text-[var(--accent-cherry)] transition-colors text-xs flex items-center gap-1 cursor-pointer"
                     title="清空日志"
                   >
-                    <Trash2 className="w-3.5 h-3.5" />
+                    <Trash2 className="w-3.5 h-3.5" strokeWidth={1.65} />
                     <span className="text-[11px] hidden sm:inline">清空</span>
                   </button>
                 </>
@@ -253,10 +241,10 @@ export const JevApiKeyUsageModal: React.FC<JevApiKeyUsageModalProps> = ({
               <button
                 type="button"
                 onClick={onClose}
-                className="p-1 rounded-lg hover:bg-[var(--chip-hover)] text-[var(--text-faint)] hover:text-[var(--text-main)] transition-colors shrink-0"
+                className="w-7 h-7 rounded-full bg-[var(--chip-bg)] hover:bg-[var(--chip-hover)] text-[var(--text-sub)] hover:text-[var(--text-main)] flex items-center justify-center transition-colors shrink-0 cursor-pointer"
                 title="关闭"
               >
-                <X className="w-4 h-4" />
+                <X className="w-3.5 h-3.5" strokeWidth={1.65} />
               </button>
             </div>
           </div>
@@ -541,8 +529,9 @@ export const JevApiKeyUsageModal: React.FC<JevApiKeyUsageModalProps> = ({
                           </span>
                         )}
                         {result.conflictAvoided && (
-                          <span className="px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-400 border border-amber-500/20 text-[10px]">
-                            ⚡ 自动避障排期
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-500/10 text-[var(--accent-amber)] border-[0.5px] border-amber-500/20 text-[10px]">
+                            <Zap className="w-2.5 h-2.5" strokeWidth={1.65} />
+                            <span>自动避障排期</span>
                           </span>
                         )}
                         {typeof result.urgencyScore === 'number' && (
@@ -624,8 +613,8 @@ export const JevApiKeyUsageModal: React.FC<JevApiKeyUsageModalProps> = ({
           </div>
 
           {/* Footer note */}
-          <div className="p-3 bg-[var(--chip-bg)]/30 border-t border-[var(--border-subtle)] flex items-center justify-between text-[11px] text-[var(--text-faint)]">
-            <span>
+          <div className="px-5 py-3 border-t-[0.5px] border-[var(--border-hairline)] flex items-center justify-between text-[11px] text-[var(--text-faint)]">
+            <span className="tabular-nums">
               已展示 {filteredRecords.length} / {records.length} 条调用记录
             </span>
             <span className="font-mono text-[10px]">
@@ -633,7 +622,7 @@ export const JevApiKeyUsageModal: React.FC<JevApiKeyUsageModalProps> = ({
             </span>
           </div>
         </motion.div>
-      </div>
+      </motion.div>
     </AnimatePresence>
   );
 };

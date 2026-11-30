@@ -3,11 +3,13 @@ import { AppSettings, AppTheme } from '../types';
 
 export const STORAGE_KEY_SETTINGS = 'jev_minimal_todo_settings_v1';
 
-export const THEMES: { id: AppTheme; label: string; icon: string }[] = [
-  { id: 'obsidian', label: '墨黑', icon: '🌙' },
-  { id: 'paper', label: '素白', icon: '☀️' },
-  { id: 'sand', label: '暖杏', icon: '🌾' },
-  { id: 'mist', label: '月灰', icon: '🌫️' }
+export type ThemeIconKey = 'moon' | 'sun' | 'sunrise' | 'cloud';
+
+export const THEMES: { id: AppTheme; label: string; icon: ThemeIconKey }[] = [
+  { id: 'obsidian', label: '墨黑', icon: 'moon' },
+  { id: 'paper', label: '素白', icon: 'sun' },
+  { id: 'sand', label: '暖杏', icon: 'sunrise' },
+  { id: 'mist', label: '月灰', icon: 'cloud' }
 ];
 
 export function useAppSettings() {
@@ -23,6 +25,12 @@ export function useAppSettings() {
           : parsed.jevEndpoint;
         return {
           theme: 'obsidian',
+          aiProvider: 'auto',
+          geminiModel: 'gemini-2.5-flash-lite',
+          geminiApiKey: '',
+          llmBaseUrl: '',
+          llmApiKey: '',
+          llmModel: '',
           ...parsed,
           jevEndpoint: endpoint,
           jevApiKey: parsed.jevApiKey || (import.meta.env.VITE_JEV_API_KEY as string) || '',
@@ -33,6 +41,12 @@ export function useAppSettings() {
       console.warn('Error reading settings from storage:', e);
     }
     return {
+      aiProvider: 'auto',
+      geminiModel: 'gemini-2.5-flash-lite',
+      geminiApiKey: '',
+      llmBaseUrl: '',
+      llmApiKey: '',
+      llmModel: '',
       jevApiKey: (import.meta.env.VITE_JEV_API_KEY as string) || '',
       jevEndpoint: 'https://api.typesafe.ai/v1/systemone',
       autoCleanupEnabled: true,

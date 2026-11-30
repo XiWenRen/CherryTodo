@@ -10,6 +10,8 @@ export type CompanionActivityState =
   | 'settling' 
   | 'sleeping';
 
+export type CompanionActionPreset = 'runjump' | 'skill';
+
 export interface CompanionRenderProps {
   progressPercent: number;
   progressRatio: number;
@@ -21,6 +23,9 @@ export interface CompanionRenderProps {
   isSettling: boolean;
   isSleeping: boolean;
   isHovered: boolean;
+  isMagnetized?: boolean;
+  isChomping?: boolean;
+  actionOverride?: CompanionActionPreset | null;
 }
 
 export interface ActionDockRenderProps {
@@ -70,8 +75,13 @@ export interface ICompanionTheme {
   author?: string;
   badge?: string;
   accentColor?: string;
-  styleTag?: 'vector' | 'lottie' | 'mecha'; // 风格标签：极简矢量 / 开源手绘 / 赛博未来
-  
+  dexId?: number;
+  skillName?: string;
+  styleTag?: 'pokemon' | 'lottie' | 'vector' | 'mecha'; // 风格标签：2D 宝可梦 / 开源手绘 / 极简矢量 / 赛博未来
+
+  // 0. 可选：设置/选择器卡片使用的 20px 极简图标预览
+  IconPreview?: React.FC<{ size?: number; className?: string }>;
+
   // 1. 悬浮微型伴侣小组件渲染器（纯代码构建的跑轮萌宠或矢量动画）
   CompanionWidget: React.FC<CompanionRenderProps>;
 

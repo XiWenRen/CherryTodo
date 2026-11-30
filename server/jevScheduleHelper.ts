@@ -167,57 +167,63 @@ export function buildDynamicTagCriteria(
     : (ledgerOrUserId || globalTagLedger);
   const criteria: Record<string, string> = {};
 
-  // 1. High-frequency / relevant tags from user's evolving ledger (up to 6)
-  const ledgerTop = ledger.getTopCandidates(text, 6);
-  for (const tag of ledgerTop) {
-    if (!criteria[tag]) {
-      criteria[tag] = `【常用业务标签】个人标签库已沉淀业务分类：与「${tag}」相关的日常工作、交付或技术事项`;
-    }
-  }
-
-  // 2. Core Subject / System Entities dynamically mined from current text (Highest Priority)
+  // 1. Core Subject / System Entities dynamically mined from current text (Highest Priority)
   const subjectEntities = extractSubjectEntities(text);
   for (const ent of subjectEntities) {
-    if (!criteria[ent] && Object.keys(criteria).length < 10) {
-      const isKnown = ledgerTop.includes(ent);
-      criteria[ent] = isKnown
-        ? `【主体系统】已沉淀的核心主体系统「${ent}」相关事项`
-        : `【新立主体候选】识别到文本中的新主体「${ent}」，若具备独立归档与业务价值请优先选取`;
+    if (!criteria[ent] && Object.keys(criteria).length < 3) {
+      criteria[ent] = `【文本核心主体】任务明确提及的「${ent}」系统、平台或项目主体`;
     }
   }
 
-  // 3. Explicit user-specific custom tags passed in request (evolve into user's ledger)
+  // 2. Domain Action Keywords extracted from current text
+  const domainKws = extractDomainKeywords(text);
+  for (const kw of domainKws) {
+    if (!criteria[kw] && Object.keys(criteria).length < 5) {
+      criteria[kw] = `【核心业务动作】与「${kw}」直接相关的业务事项或执行动作`;
+    }
+  }
+
+  // 3. Explicit user-specific custom tags that are relevant or frequently used (cap at 3)
   if (Array.isArray(userTags)) {
-    for (const tag of userTags) {
-      if (typeof tag === 'string') {
-        const clean = tag.trim().replace(/^#/, '');
-        if (clean && clean.length >= 2) {
-          ledger.recordTagUsage(clean, 'user_created');
-          if (!criteria[clean] && Object.keys(criteria).length < 12) {
-            criteria[clean] = `【自定义标签】与「${clean}」相关的日常工作或交付事项`;
-          }
-        }
+    const relevantUserTags = userTags
+      .map(t => (typeof t === 'string' ? t.trim().replace(/^#/, '') : ''))
+      .filter(clean => clean.length >= 2 && clean !== '常规待办')
+      .sort((a, b) => {
+        const aHit = text.includes(a) ? 1 : 0;
+        const bHit = text.includes(b) ? 1 : 0;
+        return bHit - aHit;
+      });
+    for (const clean of relevantUserTags.slice(0, 3)) {
+      ledger.recordTagUsage(clean, 'user_created');
+      if (!criteria[clean] && Object.keys(criteria).length < 7) {
+        criteria[clean] = `【用户已有标签】用户历史使用的个人标签「${clean}」`;
       }
     }
   }
 
-  // 4. Domain Action Keywords extracted from current text
-  const domainKws = extractDomainKeywords(text);
-  for (const kw of domainKws) {
-    if (!criteria[kw] && Object.keys(criteria).length < 13) {
-      criteria[kw] = `【业务动作】与「${kw}」相关的具体业务动作、技术实现或执行事务`;
+  // 4. High-frequency / relevant tags from user's evolving ledger (only if directly relevant or small cap)
+  const ledgerTop = ledger.getTopCandidates(text, 3);
+  for (const tag of ledgerTop) {
+    if (!criteria[tag] && Object.keys(criteria).length < 8) {
+      criteria[tag] = `【常用业务标签】个人标签库高频分类「${tag}」`;
     }
   }
 
-  // 5. Minimal general baseline categories (kept lean, max 3)
-  const baselineCategories: Record<string, string> = {
-    '技术方案': '系统架构设计、技术方案撰写、技术选型与评审',
-    '生活琐事': '日常超市购物、生鲜买菜、生活缴费、家务打理',
-    '常规待办': '其他未明确归类的常规工作或日常琐碎事项'
+  // 5. Clean universal domain buckets so Jev always has accurate semantic targets
+  const universalDomains: Record<string, string> = {
+    '商务合作': '商务谈判、客户沟通、合同签署、招投标与商务合作',
+    '会议沟通': '团队会议、方案评审、对齐沟通、面试与汇报',
+    '产品研发': '需求设计、代码开发、架构方案、测试验收与上线发版',
+    '运维排查': '线上告警、故障排查、服务器数据库与基础设施维护',
+    '财务行政': '报销发票、预算审批、采购比价与行政流程',
+    '医疗健康': '医院挂号、体检、看牙就医、健身运动与健康管理',
+    '学习成长': '读书写作、外语备考、课程学习与技能提升',
+    '生活日常': '购物采买、快递寄取、水电缴费与日常生活事务',
+    '常规待办': '其他未明确归类的常规工作或日常事项'
   };
 
-  for (const [tag, desc] of Object.entries(baselineCategories)) {
-    if (!criteria[tag] && Object.keys(criteria).length < 14) {
+  for (const [tag, desc] of Object.entries(universalDomains)) {
+    if (!criteria[tag] && Object.keys(criteria).length < 13) {
       criteria[tag] = desc;
     }
   }
@@ -327,16 +333,21 @@ export function buildScheduleContextAndHourCriteria(
   // Build target_hour criteria with conflict badges
   const targetHourCriteria: Record<string, string> = {};
   const standardHours = [
+    { hour: 8, key: '08:00' },
     { hour: 9, key: '09:00' },
     { hour: 10, key: '10:00' },
     { hour: 11, key: '11:00' },
+    { hour: 12, key: '12:00' },
+    { hour: 13, key: '13:00' },
     { hour: 14, key: '14:00' },
     { hour: 15, key: '15:00' },
     { hour: 16, key: '16:00' },
     { hour: 17, key: '17:00' },
     { hour: 18, key: '18:00' },
+    { hour: 19, key: '19:00' },
     { hour: 20, key: '20:00' },
-    { hour: 21, key: '21:00' }
+    { hour: 21, key: '21:00' },
+    { hour: 22, key: '22:00' }
   ];
 
   let firstFreeWindowKey: string | null = null;

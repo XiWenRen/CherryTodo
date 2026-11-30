@@ -4,7 +4,6 @@ import {
   X, 
   Check, 
   Trash2, 
-  Clock, 
   AlertTriangle, 
   RotateCcw,
   CheckSquare,
@@ -12,6 +11,7 @@ import {
 } from 'lucide-react';
 import { TaskItem as ITaskItem, TaskCategory } from '../types';
 import { splitTasksWithJev, extractDateTime, extractFlomoTags, detectDuplicateWithJev } from '../utils/jev';
+import { BACKDROP_VARIANTS, SHEET_VARIANTS } from '../design/motion';
 
 export interface BatchParsedTask {
   id: string;
@@ -196,24 +196,32 @@ export const JevBatchSplitModal: React.FC<JevBatchSplitModalProps> = ({
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-black/60 backdrop-blur-sm select-none">
+      <motion.div
+        variants={BACKDROP_VARIANTS}
+        initial="hidden"
+        animate="visible"
+        exit="exit"
+        onClick={onClose}
+        className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-black/45 backdrop-blur-md select-none"
+      >
         <motion.div
-          initial={{ opacity: 0, scale: 0.96 }}
-          animate={{ opacity: 1, scale: 1 }}
-          exit={{ opacity: 0, scale: 0.96 }}
-          className="relative w-full max-w-lg rounded-2xl shadow-2xl overflow-hidden border border-[var(--border-medium)] flex flex-col max-h-[85vh] bg-[var(--bg-panel)]"
+          variants={SHEET_VARIANTS}
+          initial="hidden"
+          animate="visible"
+          exit="exit"
+          className="ios-glass relative w-full max-w-lg rounded-[22px] shadow-[var(--shadow-sheet)] overflow-hidden border-[0.5px] border-[var(--border-medium)] flex flex-col max-h-[85vh]"
           onClick={(e) => e.stopPropagation()}
         >
           {/* Header */}
-          <div className="px-3.5 py-2.5 border-b border-[var(--border-subtle)] flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <h3 className="text-sm font-semibold text-[var(--text-main)]">批量录入</h3>
-              <div className="flex items-center bg-[var(--chip-bg)] p-0.5 rounded-lg border border-[var(--chip-border)]">
+          <div className="h-[52px] px-5 border-b-[0.5px] border-[var(--border-hairline)] flex items-center justify-between shrink-0">
+            <div className="flex items-center gap-2.5">
+              <h3 className="text-[16px] leading-[22px] font-semibold tracking-[-0.015em] text-[var(--text-main)]">批量录入</h3>
+              <div className="flex items-center bg-[var(--chip-bg)] p-[3px] rounded-lg border-[0.5px] border-[var(--border-hairline)]">
                 <button
                   type="button"
                   onClick={() => setActiveStep('input')}
-                  className={`px-2 py-0.5 rounded text-xs whitespace-nowrap ${
-                    activeStep === 'input' ? 'bg-[var(--chip-hover)] text-[var(--text-main)] font-semibold' : 'text-[var(--text-faint)]'
+                  className={`px-2 py-0.5 rounded-md text-xs whitespace-nowrap cursor-pointer ${
+                    activeStep === 'input' ? 'bg-[var(--bg-card)] text-[var(--text-main)] font-semibold shadow-[var(--shadow-card)]' : 'text-[var(--text-faint)]'
                   }`}
                 >
                   文本
@@ -223,9 +231,9 @@ export const JevBatchSplitModal: React.FC<JevBatchSplitModalProps> = ({
                   onClick={() => {
                     if (inputText.trim()) processSplit(inputText);
                   }}
-                  disabled={!inputText.trim()}
-                  className={`px-2 py-0.5 rounded text-xs whitespace-nowrap disabled:opacity-40 ${
-                    activeStep === 'review' ? 'bg-[var(--chip-hover)] text-[var(--text-main)] font-semibold' : 'text-[var(--text-faint)]'
+                  disabled={!inputText.trim() || isAnalyzing}
+                  className={`px-2 py-0.5 rounded-md text-xs whitespace-nowrap disabled:opacity-40 cursor-pointer tabular-nums ${
+                    activeStep === 'review' ? 'bg-[var(--bg-card)] text-[var(--text-main)] font-semibold shadow-[var(--shadow-card)]' : 'text-[var(--text-faint)]'
                   }`}
                 >
                   列表 ({parsedItems.length})
@@ -236,9 +244,9 @@ export const JevBatchSplitModal: React.FC<JevBatchSplitModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="w-6 h-6 rounded flex items-center justify-center text-[var(--text-sub)] hover:text-[var(--text-main)]"
+              className="w-7 h-7 rounded-full bg-[var(--chip-bg)] hover:bg-[var(--chip-hover)] flex items-center justify-center text-[var(--text-sub)] hover:text-[var(--text-main)] cursor-pointer"
             >
-              <X className="w-4 h-4" />
+              <X className="w-3.5 h-3.5" strokeWidth={1.65} />
             </button>
           </div>
 
@@ -408,16 +416,16 @@ export const JevBatchSplitModal: React.FC<JevBatchSplitModalProps> = ({
           </div>
 
           {/* Footer Bar */}
-          <div className="px-3.5 py-2.5 border-t border-[var(--border-subtle)] flex items-center justify-between">
-            <span className="text-xs text-[var(--text-faint)]">
+          <div className="px-5 py-3 border-t-[0.5px] border-[var(--border-hairline)] flex items-center justify-between">
+            <span className="text-xs text-[var(--text-faint)] tabular-nums">
               {activeStep === 'review' ? `${selectedCount} 项待导入` : ''}
             </span>
 
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={onClose}
-                className="px-3 py-1 rounded-lg text-xs text-[var(--text-sub)] hover:text-[var(--text-main)] whitespace-nowrap"
+                className="px-3 py-1.5 rounded-xl text-xs text-[var(--text-sub)] hover:text-[var(--text-main)] whitespace-nowrap cursor-pointer"
               >
                 取消
               </button>
@@ -427,17 +435,17 @@ export const JevBatchSplitModal: React.FC<JevBatchSplitModalProps> = ({
                   type="button"
                   onClick={handleConfirm}
                   disabled={selectedCount === 0}
-                  className="px-3.5 py-1 rounded-lg bg-[var(--accent-bg)] text-[var(--accent-fg)] font-medium text-xs hover:opacity-90 disabled:opacity-40 whitespace-nowrap flex items-center gap-1"
+                  className="px-3.5 py-1.5 rounded-xl bg-[var(--accent-bg)] text-[var(--accent-fg)] font-medium text-xs hover:opacity-90 disabled:opacity-40 whitespace-nowrap flex items-center gap-1 cursor-pointer tabular-nums"
                 >
-                  <Check className="w-3.5 h-3.5" />
+                  <Check className="w-3.5 h-3.5" strokeWidth={1.65} />
                   <span>确定导入 ({selectedCount})</span>
                 </button>
               ) : (
                 <button
                   type="button"
                   onClick={() => processSplit(inputText)}
-                  disabled={!inputText.trim()}
-                  className="px-3.5 py-1 rounded-lg bg-[var(--accent-bg)] text-[var(--accent-fg)] font-medium text-xs hover:opacity-90 disabled:opacity-40 whitespace-nowrap"
+                  disabled={!inputText.trim() || isAnalyzing}
+                  className="px-3.5 py-1.5 rounded-xl bg-[var(--accent-bg)] text-[var(--accent-fg)] font-medium text-xs hover:opacity-90 disabled:opacity-40 whitespace-nowrap cursor-pointer"
                 >
                   智能拆分
                 </button>
@@ -445,7 +453,7 @@ export const JevBatchSplitModal: React.FC<JevBatchSplitModalProps> = ({
             </div>
           </div>
         </motion.div>
-      </div>
+      </motion.div>
     </AnimatePresence>
   );
 };

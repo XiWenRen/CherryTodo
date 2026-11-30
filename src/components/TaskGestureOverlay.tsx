@@ -5,6 +5,7 @@ import { CardRect } from './TaskItem';
 import { CherryIcon } from './CherryIcon';
 import { useActiveSkin } from '../plugins/skins/SkinRegistry';
 import { playCherryChompSound, playCherryThrowSound } from '../utils/cherryAudio';
+import { SPRING_FLUID } from '../design/motion';
 
 export type GestureActionType = 'none' | 'delete' | 'defer' | 'planning' | 'complete';
 
@@ -33,10 +34,10 @@ interface UnifiedCherryProps {
 export const UnifiedCherry: React.FC<UnifiedCherryProps> = ({ size = 34 }) => {
   return (
     <div
-      className="relative flex items-center justify-center select-none pointer-events-none overflow-visible filter drop-shadow-[0_6px_14px_rgba(244,63,94,0.55)]"
+      className="relative flex items-center justify-center select-none pointer-events-none overflow-visible text-[var(--accent-cherry)]"
       style={{ width: size, height: size }}
     >
-      <CherryIcon size={size} />
+      <CherryIcon size={size} mood="wink" />
     </div>
   );
 };
@@ -64,7 +65,6 @@ export const TaskGestureOverlay: React.FC<TaskGestureOverlayProps> = ({
     rotate: 0,
     scale: 1
   });
-  const [activeTargetState, setActiveTargetState] = useState<GestureActionType>('none');
 
   const currentPosRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const activeTargetRef = useRef<GestureActionType>('none');
@@ -91,7 +91,6 @@ export const TaskGestureOverlay: React.FC<TaskGestureOverlayProps> = ({
       setCherryPos(initialPos);
       setThrowPos({ x: initialPos.x, y: initialPos.y, rotate: 0, scale: 1 });
       activeTargetRef.current = 'none';
-      setActiveTargetState('none');
       isThrowingRef.current = false;
       setIsThrowing(false);
       setIsMorphedToCherry(false);
@@ -136,7 +135,7 @@ export const TaskGestureOverlay: React.FC<TaskGestureOverlayProps> = ({
       if (isThrowingRef.current) return;
       const prevX = currentPosRef.current.x;
       const deltaX = clientX - prevX;
-      const tilt = Math.max(-16, Math.min(16, deltaX * 1.6));
+      const tilt = Math.max(-14, Math.min(14, deltaX * 1.4));
       setTiltAngle(tilt);
 
       currentPosRef.current = { x: clientX, y: clientY };
@@ -160,7 +159,6 @@ export const TaskGestureOverlay: React.FC<TaskGestureOverlayProps> = ({
 
       if (detected !== activeTargetRef.current) {
         activeTargetRef.current = detected;
-        setActiveTargetState(detected);
         onTargetChangeRef.current?.(detected);
         if (detected !== 'none' && typeof navigator !== 'undefined' && navigator.vibrate) {
           try {
@@ -208,26 +206,28 @@ export const TaskGestureOverlay: React.FC<TaskGestureOverlayProps> = ({
         meetY = ballRect.top + ballRect.height * anchorY;
       }
 
-      const duration = 420; // 420ms 流畅物理飞行
+      const duration = 280; // 280ms ease-out quadratic Bezier arc
       const startTime = performance.now();
-      const peakHeight = Math.max(65, Math.abs(startY - meetY) * 0.35 + 40);
+      const peakHeight = Math.max(60, Math.abs(startY - meetY) * 0.35 + 36);
 
       playCherryThrowSound();
+
+      const easeOutCubic = (x: number) => 1 - Math.pow(1 - x, 3);
 
       const animateThrow = (now: number) => {
         const elapsed = now - startTime;
         const progress = Math.min(1, elapsed / duration);
-        const t = progress;
+        const t = easeOutCubic(progress);
 
-        // 抛物线轨迹
+        // Quadratic Bezier / parabolic trajectory
         const curX = startX + (meetX - startX) * t;
         const linearY = startY + (meetY - startY) * t;
         const arcY = -4 * peakHeight * t * (1 - t);
         const curY = linearY + arcY;
 
-        // 旋转与进入嘴部时的缩小吸入感
-        const rotate = t * 720;
-        const scale = t > 0.65 ? 1 - ((t - 0.65) / 0.35) * 0.75 : 1;
+        // Subtle rotation & shrink into orb
+        const rotate = t * 360;
+        const scale = t > 0.65 ? 1 - ((t - 0.65) / 0.35) * 0.72 : 1;
 
         setThrowPos({
           x: curX,
@@ -379,77 +379,77 @@ export const TaskGestureOverlay: React.FC<TaskGestureOverlayProps> = ({
                     borderRadius: 12
                   }
             }
-            transition={{
-              type: 'spring',
-              stiffness: 340,
-              damping: 24
-            }}
+            transition={SPRING_FLUID}
             className="fixed pointer-events-none z-[155] flex items-center justify-center overflow-visible"
           >
             {/* 阶段 1：原卡片内容与外框平滑收缩凝聚并淡出 */}
             <motion.div
-              className="absolute inset-0 rounded-xl overflow-hidden flex items-center px-3 border border-white/60 dark:border-white/20 bg-white/95 dark:bg-stone-900/95 shadow-md pointer-events-none"
+              className="absolute inset-0 rounded-[14px] overflow-hidden flex items-center px-3.5 border-[0.5px] border-[var(--border-hairline)] bg-[var(--bg-card)] shadow-[var(--shadow-card)] pointer-events-none"
               animate={{
                 opacity: isMorphedToCherry ? 0 : 1,
                 scale: isMorphedToCherry ? 0.6 : 1,
                 filter: isMorphedToCherry ? 'blur(4px)' : 'blur(0px)'
               }}
-              transition={{ duration: 0.18, ease: 'easeIn' }}
+              transition={{ duration: 0.16, ease: 'easeIn' }}
             >
-              <span className="text-xs font-semibold truncate text-[var(--text-main)]">
+              <span className="text-[13px] font-medium truncate text-[var(--text-main)]">
                 {task.title}
               </span>
             </motion.div>
 
-            {/* 阶段 2：卡片收缩为果实核心时的粉晶樱桃光晕水滴 */}
+            {/* 阶段 2：卡片收缩为果实核心时的樱桃光晕 */}
             <motion.div
               className="absolute inset-0 rounded-full pointer-events-none"
               initial={{ opacity: 0, scale: 0.4 }}
               animate={
                 isMorphedToCherry
                   ? {
-                      opacity: [0, 0.9, 0],
-                      scale: [0.4, 1.35, 0.9]
+                      opacity: [0, 0.7, 0],
+                      scale: [0.4, 1.3, 0.9]
                     }
                   : { opacity: 0, scale: 0.4 }
               }
               transition={{
-                duration: 0.36,
+                duration: 0.32,
                 times: [0, 0.5, 1],
                 ease: 'easeOut'
               }}
               style={{
                 background:
-                  'radial-gradient(circle, rgba(255, 117, 151, 0.9) 0%, rgba(225, 29, 72, 0.45) 60%, transparent 100%)'
+                  'radial-gradient(circle, var(--accent-cherry-subtle) 0%, transparent 100%)'
               }}
             />
 
-            {/* 阶段 3：萌趣樱桃破茧而出，伴随弹性震颤与涟漪环 */}
+            {/* 阶段 3：极简几何涟漪环与 4-point SVG 星芒 */}
             {showRipple && (
               <>
                 <motion.div
-                  initial={{ scale: 0.3, opacity: 0.9 }}
-                  animate={{ scale: 2.2, opacity: 0 }}
-                  transition={{ duration: 0.42, ease: 'easeOut' }}
-                  className="absolute rounded-full border-2 border-rose-400 pointer-events-none"
+                  initial={{ scale: 0.4, opacity: 0.85 }}
+                  animate={{ scale: 2.1, opacity: 0 }}
+                  transition={{ duration: 0.38, ease: 'easeOut' }}
+                  className="absolute rounded-full border-[1.5px] border-[var(--accent-cherry)] pointer-events-none"
                   style={{ width: 34, height: 34 }}
                 />
-                <motion.div
+                <motion.svg
+                  viewBox="0 0 12 12"
                   initial={{ x: 0, y: 0, scale: 0, opacity: 1 }}
-                  animate={{ x: -14, y: -14, scale: 1.1, opacity: 0 }}
+                  animate={{ x: -14, y: -14, scale: 1, opacity: 0 }}
+                  transition={{ duration: 0.36, ease: 'easeOut' }}
+                  className="absolute w-2.5 h-2.5 text-[var(--accent-cherry)] pointer-events-none"
+                  fill="none"
+                >
+                  <path d="M6 1L7 5L11 6L7 7L6 11L5 7L1 6L5 5Z" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" />
+                </motion.svg>
+                <motion.svg
+                  viewBox="0 0 12 12"
+                  initial={{ x: 0, y: 0, scale: 0, opacity: 1 }}
+                  animate={{ x: 15, y: -12, scale: 1, opacity: 0 }}
                   transition={{ duration: 0.38, ease: 'easeOut' }}
-                  className="absolute text-[11px] pointer-events-none"
+                  className="absolute w-2.5 h-2.5 text-[var(--accent-amber)] pointer-events-none"
+                  fill="none"
                 >
-                  ✨
-                </motion.div>
-                <motion.div
-                  initial={{ x: 0, y: 0, scale: 0, opacity: 1 }}
-                  animate={{ x: 15, y: -12, scale: 1.1, opacity: 0 }}
-                  transition={{ duration: 0.4, ease: 'easeOut' }}
-                  className="absolute text-[11px] pointer-events-none"
-                >
-                  🌸
-                </motion.div>
+                  <path d="M6 1L7 5L11 6L7 7L6 11L5 7L1 6L5 5Z" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" />
+                </motion.svg>
               </>
             )}
 

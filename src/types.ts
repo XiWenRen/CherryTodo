@@ -27,6 +27,10 @@ export interface CherrySubtask {
   autoCompleted: true;
 }
 
+export type AiProviderType = 'auto' | 'gemini' | 'openai-compatible' | 'jev';
+
+export type GeminiModelId = 'gemini-2.5-flash-lite' | 'gemini-2.5-flash';
+
 export interface TaskItem {
   id: string;
   title: string;
@@ -44,6 +48,7 @@ export interface TaskItem {
   notes?: string[]; // Supplemental notes/information added over time
   cherrySubtasks?: CherrySubtask[]; // 樱桃时钟到期后自动生成的只读子任务
   jevConfidence?: number;
+  isEnriching?: boolean; // Optimistic placeholder awaiting async AI enrichment
   isStale?: boolean; // Jev flagged as stagnant / expired
   cleanupSuggested?: boolean;
   cleanupReason?: string;
@@ -64,10 +69,13 @@ export interface JevDecision {
   dueDate?: string;
   dueDateIso?: string;
   dueTimestamp?: number;
+  durationMinutes?: number;
   freeWindowSummary?: string;
   confidence: number;
   rawJevAnswers?: Record<string, any>;
   source: string;
+  provider?: string;
+  model?: string;
 }
 
 export interface JevCleanupItem {
@@ -80,6 +88,12 @@ export interface JevCleanupItem {
 export type AppTheme = 'obsidian' | 'paper' | 'sand' | 'mist';
 
 export interface AppSettings {
+  aiProvider?: AiProviderType;
+  geminiApiKey?: string;
+  geminiModel?: GeminiModelId;
+  llmBaseUrl?: string;
+  llmApiKey?: string;
+  llmModel?: string;
   jevApiKey: string;
   jevEndpoint: string;
   autoCleanupEnabled: boolean;

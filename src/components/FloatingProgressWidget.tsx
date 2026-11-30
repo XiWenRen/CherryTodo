@@ -1,10 +1,12 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Sparkles, SlidersHorizontal } from 'lucide-react';
+import { Sparkles, SlidersHorizontal, Sun, CloudSun, Coffee, Moon, Footprints, Zap } from 'lucide-react';
 import { TaskItem } from '../types';
 import { OrganizeOptions } from './JevOrganizeConfirmModal';
 import { useActiveSkin } from '../plugins/skins/SkinRegistry';
-import { CompanionRenderProps, CompanionActivityState } from '../plugins/skins/types';
+import { CompanionRenderProps, CompanionActivityState, CompanionActionPreset } from '../plugins/skins/types';
+import { CherryIcon } from './CherryIcon';
+import { SPRING_FLUID, SPRING_BOUNCY } from '../design/motion';
 
 interface FloatingProgressWidgetProps {
   tasks: TaskItem[];
@@ -18,6 +20,8 @@ interface FloatingProgressWidgetProps {
   isGestureActive?: boolean;
   isMagnetized?: boolean;
   isChomping?: boolean;
+  externalActionTrigger?: { preset: CompanionActionPreset; seq: number } | null;
+  onPreviewSkillAttack?: () => void;
 }
 
 export const FloatingProgressWidget: React.FC<FloatingProgressWidgetProps> = ({
@@ -30,16 +34,19 @@ export const FloatingProgressWidget: React.FC<FloatingProgressWidgetProps> = ({
   onConfirmOrganize,
   isGestureActive = false,
   isMagnetized = false,
-  isChomping = false
+  isChomping = false,
+  externalActionTrigger = null,
+  onPreviewSkillAttack
 }) => {
   const { activeSkin } = useActiveSkin();
   const CompanionWidget = activeSkin.CompanionWidget;
-  const isHamsterSkin = activeSkin.id === 'cute-animal';
 
   const [activityState, setActivityState] = useState<CompanionActivityState>('walking');
   const [animDur, setAnimDur] = useState<string>('1.1s');
   const [isHovered, setIsHovered] = useState<boolean>(false);
   const [isPopoverOpen, setIsPopoverOpen] = useState<boolean>(false);
+  const [actionOverride, setActionOverride] = useState<CompanionActionPreset | null>(null);
+  const actionOverrideTimerRef = useRef<NodeJS.Timeout | null>(null);
 
   // 计算今日/核心任务进度
   const todayTasks = tasks.filter(t => t.category === '即刻完成');
@@ -58,21 +65,46 @@ export const FloatingProgressWidget: React.FC<FloatingProgressWidgetProps> = ({
   // 计算樱桃总专注完成次数
   const totalCherryCount = tasks.reduce((sum, t) => sum + (t.cherrySubtasks?.length || 0), 0);
 
-  // 投喂成功后的美味满足表情气泡维持状态
+  // 投喂成功后的美味满足表情气泡维持状态（timer 存放在 ref 中，避免 isChomping 复位为 false 时误清理定时关闭）
   const [showFedThought, setShowFedThought] = useState(false);
+  const fedThoughtTimerRef = useRef<NodeJS.Timeout | null>(null);
 
   useEffect(() => {
     if (isChomping) {
       setShowFedThought(true);
-      const timer = setTimeout(() => {
+      if (fedThoughtTimerRef.current) clearTimeout(fedThoughtTimerRef.current);
+      fedThoughtTimerRef.current = setTimeout(() => {
         setShowFedThought(false);
+        fedThoughtTimerRef.current = null;
       }, 1400);
-      return () => clearTimeout(timer);
     }
   }, [isChomping]);
 
-// 萌系伴侣专属想法表情 (纯净极简矢量设计，清爽治愈，告别油腻谄媚)
-const CuteCompanionThought: React.FC<{ mood: 'wait' | 'magnet' | 'fed' }> = ({ mood }) => {
+  useEffect(() => {
+    return () => {
+      if (fedThoughtTimerRef.current) clearTimeout(fedThoughtTimerRef.current);
+    };
+  }, []);
+
+// 宝可梦头像级小表情气泡 (优先使用官方 SVG 解析重绘的纯头像表情，无对应 dexId 时优雅兜底)
+const CuteCompanionThought: React.FC<{ mood: 'wait' | 'magnet' | 'fed'; dexId?: number; petName?: string }> = ({
+  mood,
+  dexId,
+  petName = '宝可梦'
+}) => {
+  if (dexId) {
+    return (
+      <div className="relative flex items-center justify-center w-7 h-7">
+        <img
+          src={`/assets/pokemon/${dexId}-heads/${mood}.svg`}
+          alt={`${petName} ${mood}`}
+          draggable={false}
+          className="w-7 h-7 object-contain pointer-events-none select-none"
+        />
+      </div>
+    );
+  }
+
   if (mood === 'fed') {
     // 投喂完成：惬意从容闭眼放松，微抿笑意 ( - ◡ - )，安静治愈，不浮夸谄媚
     return (
@@ -122,23 +154,41 @@ const CuteCompanionThought: React.FC<{ mood: 'wait' | 'magnet' | 'fed' }> = ({ m
   );
 };
 
-  // 生成温暖自然的伴侣纯对话内容，将关键数据直接加粗高光内嵌在文案中
+  // 生成温暖自然的伴侣纯对话内容，将关键数据直接加粗高光内嵌在文案中（零原生 emoji）
   const getDialogueInfo = () => {
     const hour = new Date().getHours();
-    let greeting = '你好主人';
-    if (hour >= 5 && hour < 11) greeting = '早上好主人 ☀️';
-    else if (hour >= 11 && hour < 13) greeting = '中午好主人 🌤️';
-    else if (hour >= 13 && hour < 18) greeting = '下午好主人 ☕';
-    else greeting = '晚上好主人 🌙';
+    let greetingText = '你好主人';
+    let GreetingIcon: React.ReactNode = <Sun className="w-3.5 h-3.5 stroke-[1.65] text-[var(--accent-amber)] inline-block align-[-2px] mr-1" />;
+
+    if (hour >= 5 && hour < 11) {
+      greetingText = '早上好主人';
+      GreetingIcon = <Sun className="w-3.5 h-3.5 stroke-[1.65] text-[var(--accent-amber)] inline-block align-[-2px] mr-1" />;
+    } else if (hour >= 11 && hour < 13) {
+      greetingText = '中午好主人';
+      GreetingIcon = <CloudSun className="w-3.5 h-3.5 stroke-[1.65] text-[var(--accent-amber)] inline-block align-[-2px] mr-1" />;
+    } else if (hour >= 13 && hour < 18) {
+      greetingText = '下午好主人';
+      GreetingIcon = <Coffee className="w-3.5 h-3.5 stroke-[1.65] text-[var(--accent-amber)] inline-block align-[-2px] mr-1" />;
+    } else {
+      greetingText = '晚上好主人';
+      GreetingIcon = <Moon className="w-3.5 h-3.5 stroke-[1.65] text-[var(--accent-indigo)] inline-block align-[-2px] mr-1" />;
+    }
+
+    const greetingNode = (
+      <span className="inline-flex items-center font-medium text-[var(--text-main)]">
+        {GreetingIcon}
+        <span>{greetingText}</span>
+      </span>
+    );
 
     const remaining = Math.max(0, totalTasksCount - completedTasksCount);
 
     if (totalTasksCount === 0) {
       return {
-        greeting,
+        greeting: greetingText,
         content: (
           <span>
-            {greeting}，今天清单里还没有安排待办，整个人都很清闲呢。随时在下方输入框添加新任务吧~
+            {greetingNode}，今天清单里还没有安排待办，整个人都很清闲呢。随时在下方输入框添加新任务吧。
           </span>
         ),
         canOrganize: false
@@ -147,10 +197,16 @@ const CuteCompanionThought: React.FC<{ mood: 'wait' | 'magnet' | 'fed' }> = ({ m
 
     if (remaining === 0) {
       return {
-        greeting,
+        greeting: greetingText,
         content: (
           <span>
-            {greeting}，今天规划的 <strong className="text-emerald-500 font-semibold">{totalTasksCount} 项工作</strong>已经全部完成啦{totalCherryCount > 0 ? <>（收获 🍒 <strong className="text-rose-500 font-semibold">{totalCherryCount} 颗樱桃</strong>）</> : null}！效率超高，快去休息一下吧 🎉 需要我帮你整理其他事情吗？
+            {greetingNode}，今天规划的 <strong className="text-[var(--accent-emerald)] font-semibold tabular-nums">{totalTasksCount} 项工作</strong>已经全部完成啦
+            {totalCherryCount > 0 ? (
+              <>
+                （收获 <CherryIcon size={13} className="inline-block align-[-2px] mx-0.5 text-[var(--accent-cherry)]" /> <strong className="text-[var(--accent-cherry)] font-semibold tabular-nums">{totalCherryCount} 颗樱桃</strong>）
+              </>
+            ) : null}
+            ！效率超高，快去休息一下吧 <Sparkles className="w-3.5 h-3.5 stroke-[1.65] text-[var(--accent-amber)] inline-block align-[-2px] mx-0.5" /> 需要我帮你整理其他事情吗？
           </span>
         ),
         canOrganize: true
@@ -159,10 +215,14 @@ const CuteCompanionThought: React.FC<{ mood: 'wait' | 'magnet' | 'fed' }> = ({ m
 
     if (completedTasksCount === 0) {
       return {
-        greeting,
+        greeting: greetingText,
         content: (
           <span>
-            {greeting}，今天共有 <strong className="text-amber-500 font-semibold">{totalTasksCount} 项待办</strong>待处理{overdueCount > 0 ? <>（其中 <strong className="text-rose-500 font-semibold">{overdueCount} 项已逾期</strong>）</> : null}。需要我帮你整理其他事情吗？
+            {greetingNode}，今天共有 <strong className="text-[var(--accent-amber)] font-semibold tabular-nums">{totalTasksCount} 项待办</strong>待处理
+            {overdueCount > 0 ? (
+              <>（其中 <strong className="text-[var(--accent-cherry)] font-semibold tabular-nums">{overdueCount} 项已逾期</strong>）</>
+            ) : null}
+            。需要我帮你整理其他事情吗？
           </span>
         ),
         canOrganize: true
@@ -170,10 +230,20 @@ const CuteCompanionThought: React.FC<{ mood: 'wait' | 'magnet' | 'fed' }> = ({ m
     }
 
     return {
-      greeting,
+      greeting: greetingText,
       content: (
         <span>
-          {greeting}，你今天已经完成 <strong className="text-emerald-500 font-semibold">{completedTasksCount} 项工作</strong>{totalCherryCount > 0 ? <>（收获 🍒 <strong className="text-rose-500 font-semibold">{totalCherryCount} 颗樱桃</strong>）</> : null}，还剩 <strong className="text-amber-500 font-semibold">{remaining} 项待办</strong>{overdueCount > 0 ? <>（其中 <strong className="text-rose-500 font-semibold">{overdueCount} 项已逾期</strong>）</> : null}。需要我帮你整理其他事情吗？
+          {greetingNode}，你今天已经完成 <strong className="text-[var(--accent-emerald)] font-semibold tabular-nums">{completedTasksCount} 项工作</strong>
+          {totalCherryCount > 0 ? (
+            <>
+              （收获 <CherryIcon size={13} className="inline-block align-[-2px] mx-0.5 text-[var(--accent-cherry)]" /> <strong className="text-[var(--accent-cherry)] font-semibold tabular-nums">{totalCherryCount} 颗樱桃</strong>）
+            </>
+          ) : null}
+          ，还剩 <strong className="text-[var(--accent-amber)] font-semibold tabular-nums">{remaining} 项待办</strong>
+          {overdueCount > 0 ? (
+            <>（其中 <strong className="text-[var(--accent-cherry)] font-semibold tabular-nums">{overdueCount} 项已逾期</strong>）</>
+          ) : null}
+          。需要我帮你整理其他事情吗？
         </span>
       ),
       canOrganize: true
@@ -315,8 +385,31 @@ const CuteCompanionThought: React.FC<{ mood: 'wait' | 'magnet' | 'fed' }> = ({ m
   useEffect(() => {
     return () => {
       clearAllTimers();
+      if (actionOverrideTimerRef.current) clearTimeout(actionOverrideTimerRef.current);
     };
   }, []);
+
+  // 手动触发大幅度动作组合（跑跳 / 放技能）
+  const triggerCompanionAction = (preset: CompanionActionPreset) => {
+    clearAllTimers();
+    if (actionOverrideTimerRef.current) clearTimeout(actionOverrideTimerRef.current);
+    setActivityState('walking');
+    setAnimDur('1.0s');
+    setActionOverride(preset);
+    actionOverrideTimerRef.current = setTimeout(
+      () => {
+        setActionOverride(null);
+        actionOverrideTimerRef.current = null;
+      },
+      preset === 'skill' ? 2000 : 2150
+    );
+  };
+
+  useEffect(() => {
+    if (externalActionTrigger) {
+      triggerCompanionAction(externalActionTrigger.preset);
+    }
+  }, [externalActionTrigger?.seq]);
 
   // 鼠标悬停：唤醒并开始轻快漫步
   const handleMouseEnter = () => {
@@ -375,17 +468,54 @@ const CuteCompanionThought: React.FC<{ mood: 'wait' | 'magnet' | 'fed' }> = ({ m
   const isStationary = isStopped || isSettling || isSleeping;
 
   // -------------------------------------------------------------
-  // 可拖拽悬浮球坐标管理与本地持久化 (localStorage)
+  // 可拖拽悬浮球坐标管理与本地持久化 (始终限位在任务栏 #cherry-task-list-stage 内部)
   // -------------------------------------------------------------
-  const STORAGE_KEY = 'cherry_floating_widget_coords_v2';
+  const STORAGE_KEY = 'cherry_floating_widget_coords_v3';
+
+  const getStageBounds = (compact: boolean) => {
+    const ballSize = 52;
+    const insetX = 12;
+    const insetY = 14;
+    if (typeof window === 'undefined') {
+      return { minX: 12, maxX: 356, minY: 80, maxY: 500, defaultX: 356, defaultY: 300 };
+    }
+    const stageEl = document.getElementById('cherry-task-list-stage');
+    const stageRect = stageEl?.getBoundingClientRect();
+    const fallbackWidth = Math.min(window.innerWidth - 16, compact ? 420 : 576);
+    const stageLeft = stageRect ? stageRect.left : (window.innerWidth - fallbackWidth) / 2;
+    const stageRight = stageRect ? stageRect.right : (window.innerWidth + fallbackWidth) / 2;
+    const stageTop = stageRect ? stageRect.top : 72;
+    const stageBottom = stageRect ? stageRect.bottom : window.innerHeight - 96;
+
+    const minX = Math.max(8, Math.round(stageLeft + insetX));
+    const maxX = Math.max(minX, Math.round(Math.min(window.innerWidth - ballSize - 8, stageRight - ballSize - insetX)));
+    const minY = Math.max(8, Math.round(stageTop + insetY));
+    const maxY = Math.max(minY, Math.round(Math.min(window.innerHeight - ballSize - 12, stageBottom - ballSize - insetY)));
+    const defaultX = maxX;
+    const defaultY = Math.max(minY, Math.min(maxY, Math.round(stageTop + (stageBottom - stageTop) * 0.44)));
+    return { minX, maxX, minY, maxY, defaultX, defaultY };
+  };
+
+  const clampPosToStage = (
+    pos: { x: number; y: number } | null,
+    compact: boolean,
+    snapEdge = false
+  ) => {
+    const bounds = getStageBounds(compact);
+    if (!pos) return { x: bounds.defaultX, y: bounds.defaultY };
+    const midX = (bounds.minX + bounds.maxX) / 2;
+    const clampedX = snapEdge
+      ? pos.x >= midX
+        ? bounds.maxX
+        : bounds.minX
+      : Math.max(bounds.minX, Math.min(bounds.maxX, pos.x));
+    const clampedY = Math.max(bounds.minY, Math.min(bounds.maxY, pos.y));
+    return { x: clampedX, y: clampedY };
+  };
 
   const getDefaultPos = () => {
-    if (typeof window === 'undefined') return { x: 300, y: 300 };
-    const widgetWidth = isCompactMode ? 420 : 576;
-    const rightEdge = Math.min(window.innerWidth - 8, (window.innerWidth / 2) + (widgetWidth / 2));
-    const x = Math.max(10, Math.min(window.innerWidth - 58, rightEdge - 48));
-    const y = Math.max(10, Math.min(window.innerHeight - 58, (window.innerHeight / 2) - 24));
-    return { x, y };
+    const bounds = getStageBounds(isCompactMode);
+    return { x: bounds.defaultX, y: bounds.defaultY };
   };
 
   const [coords, setCoords] = useState<{ x: number; y: number } | null>(() => {
@@ -401,31 +531,42 @@ const CuteCompanionThought: React.FC<{ mood: 'wait' | 'magnet' | 'fed' }> = ({ m
     return null;
   });
 
-  // 窗口 resize 时安全钳制坐标在视口内
+  // 挂载、切换宽窄模式、窗口 resize 或任务栏容器尺寸变化时，始终将悬浮球贴边限位在任务栏内部
   useEffect(() => {
-    const handleResize = () => {
-      setCoords(prev => {
-        if (!prev) return getDefaultPos();
-        const clampedX = Math.max(8, Math.min(window.innerWidth - 56, prev.x));
-        const clampedY = Math.max(8, Math.min(window.innerHeight - 56, prev.y));
-        return { x: clampedX, y: clampedY };
-      });
+    const syncToStage = () => {
+      setCoords((prev) => clampPosToStage(prev, isCompactMode, true));
     };
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
+
+    syncToStage();
+    const rafId = requestAnimationFrame(syncToStage);
+    window.addEventListener('resize', syncToStage);
+
+    const stageEl = document.getElementById('cherry-task-list-stage');
+    const resizeObserver =
+      typeof ResizeObserver !== 'undefined' && stageEl
+        ? new ResizeObserver(syncToStage)
+        : null;
+    if (stageEl && resizeObserver) {
+      resizeObserver.observe(stageEl);
+    }
+
+    return () => {
+      cancelAnimationFrame(rafId);
+      window.removeEventListener('resize', syncToStage);
+      resizeObserver?.disconnect();
+    };
   }, [isCompactMode]);
 
   const currentCoords = coords || getDefaultPos();
-  const isRightSide = currentCoords.x > (typeof window !== 'undefined' ? window.innerWidth / 2 : 300);
-
-
+  const stageBounds = getStageBounds(isCompactMode);
+  const isRightSide = currentCoords.x >= (stageBounds.minX + stageBounds.maxX) / 2;
 
   // 指针拖拽跟踪
   const dragStartRef = useRef<{ startX: number; startY: number; initX: number; initY: number } | null>(null);
   const hasDraggedRef = useRef<boolean>(false);
+  const [isDragging, setIsDragging] = useState(false);
 
   const handlePointerDown = (e: React.PointerEvent) => {
-    // 捕获指针以持续跟踪移动
     try {
       (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     } catch {}
@@ -446,12 +587,14 @@ const CuteCompanionThought: React.FC<{ mood: 'wait' | 'magnet' | 'fed' }> = ({ m
 
     if (!hasDraggedRef.current && (Math.abs(dx) > 4 || Math.abs(dy) > 4)) {
       hasDraggedRef.current = true;
-      setIsPopoverOpen(false); // 拖拽时收起气泡
+      setIsDragging(true);
+      setIsPopoverOpen(false);
     }
 
     if (hasDraggedRef.current) {
-      const nextX = Math.max(8, Math.min(window.innerWidth - 56, dragStartRef.current.initX + dx));
-      const nextY = Math.max(8, Math.min(window.innerHeight - 56, dragStartRef.current.initY + dy));
+      const bounds = getStageBounds(isCompactMode);
+      const nextX = Math.max(bounds.minX, Math.min(bounds.maxX, dragStartRef.current.initX + dx));
+      const nextY = Math.max(bounds.minY, Math.min(bounds.maxY, dragStartRef.current.initY + dy));
       setCoords({ x: nextX, y: nextY });
     }
   };
@@ -463,14 +606,18 @@ const CuteCompanionThought: React.FC<{ mood: 'wait' | 'magnet' | 'fed' }> = ({ m
     } catch {}
 
     if (hasDraggedRef.current) {
-      // 保存拖拽后的终点位置到本地存储
-      const finalX = Math.max(8, Math.min(window.innerWidth - 56, currentCoords.x));
-      const finalY = Math.max(8, Math.min(window.innerHeight - 56, currentCoords.y));
+      // Edge-snap inside the task stage's inner left/right border
+      const bounds = getStageBounds(isCompactMode);
+      const midX = (bounds.minX + bounds.maxX) / 2;
+      const snappedX = currentCoords.x >= midX ? bounds.maxX : bounds.minX;
+      const snappedY = Math.max(bounds.minY, Math.min(bounds.maxY, currentCoords.y));
+      setIsDragging(false);
+      setCoords({ x: snappedX, y: snappedY });
       try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify({ x: finalX, y: finalY }));
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({ x: snappedX, y: snappedY }));
       } catch {}
     } else {
-      // 纯点击触发切换气泡
+      setIsDragging(false);
       handleClick();
     }
 
@@ -488,15 +635,19 @@ const CuteCompanionThought: React.FC<{ mood: 'wait' | 'magnet' | 'fed' }> = ({ m
     isStopped,
     isSettling,
     isSleeping,
-    isHovered
+    isHovered,
+    isMagnetized,
+    isChomping,
+    actionOverride
   };
 
   const defaultButtonStyle: React.CSSProperties = {
-    backgroundColor: `color-mix(in srgb, var(--bg-drawer) ${75 + Math.round(progressRatio * 20)}%, #fef3c7 ${Math.round(progressRatio * 5)}%)`,
-    backdropFilter: 'blur(16px)',
-    WebkitBackdropFilter: 'blur(16px)',
-    boxShadow: `0 ${2 + Math.round(progressRatio * 4)}px ${8 + Math.round(progressRatio * 10)}px rgba(0,0,0,${(0.1 + progressRatio * 0.16).toFixed(2)}), 0 0 ${Math.round(progressRatio * 12)}px rgba(245, 158, 11, ${(progressRatio * 0.28).toFixed(2)}), inset 0 1px 1px rgba(255,255,255,${(0.1 + progressRatio * 0.22).toFixed(2)})`,
-    transition: 'box-shadow 0.8s ease, background-color 0.8s ease'
+    backgroundColor: 'var(--bg-panel)',
+    backdropFilter: 'blur(28px) saturate(190%)',
+    WebkitBackdropFilter: 'blur(28px) saturate(190%)',
+    border: '0.5px solid var(--border-hairline)',
+    boxShadow: 'var(--shadow-card)',
+    transition: 'box-shadow 0.4s ease, background-color 0.4s ease'
   };
 
   const buttonStyle = activeSkin.getCompanionButtonStyle 
@@ -504,18 +655,16 @@ const CuteCompanionThought: React.FC<{ mood: 'wait' | 'magnet' | 'fed' }> = ({ m
     : defaultButtonStyle;
 
   return (
-    <div
-      className="fixed z-40 select-none touch-none transition-none"
-      style={{ left: `${currentCoords.x}px`, top: `${currentCoords.y}px` }}
+    <motion.div
+      className="fixed z-40 select-none touch-none"
+      animate={{ left: currentCoords.x, top: currentCoords.y }}
+      transition={isDragging ? { duration: 0 } : SPRING_FLUID}
+      style={{ left: currentCoords.x, top: currentCoords.y }}
     >
-      {/* ========================================================= */}
-      {/* ========================================================= */}
-      {/* 质感对话框：无 title，低调现代配色，关键信息自然融入对话 */}
-      {/* ========================================================= */}
+      {/* Frosted Speech Popover */}
       <AnimatePresence>
         {isPopoverOpen && (
           <>
-            {/* 点击空白处自然收回气泡 */}
             <div 
               className="fixed inset-0 z-[120] cursor-default" 
               onClick={() => setIsPopoverOpen(false)}
@@ -523,104 +672,99 @@ const CuteCompanionThought: React.FC<{ mood: 'wait' | 'magnet' | 'fed' }> = ({ m
 
             <motion.div
               ref={popoverRef}
-              initial={{ opacity: 0, scale: 0.9, x: isRightSide ? 10 : -10 }}
+              initial={{ opacity: 0, scale: 0.94, x: isRightSide ? 10 : -10 }}
               animate={{ opacity: 1, scale: 1, x: 0 }}
-              exit={{ opacity: 0, scale: 0.9, x: isRightSide ? 8 : -8 }}
-              transition={{ type: 'spring', stiffness: 500, damping: 32 }}
-              className={`absolute top-1/2 -translate-y-1/2 ${
-                isRightSide ? 'right-[58px]' : 'left-[58px]'
-              } w-[220px] rounded-2xl px-3.5 py-2.5 z-[130] select-none shadow-2xl flex flex-col shrink-0 text-left`}
+              exit={{ opacity: 0, scale: 0.94, x: isRightSide ? 8 : -8 }}
+              transition={SPRING_FLUID}
+              className={`ios-glass absolute top-1/2 -translate-y-1/2 ${
+                isRightSide ? 'right-[60px]' : 'left-[60px]'
+              } w-[272px] rounded-[18px] px-3.5 py-3 z-[130] select-none flex flex-col shrink-0 text-left`}
               style={{
-                backgroundColor: 'color-mix(in srgb, var(--bg-panel) 96%, transparent)',
-                backdropFilter: 'blur(28px) saturate(180%)',
-                WebkitBackdropFilter: 'blur(28px) saturate(180%)',
-                border: '1px solid var(--border-medium)',
-                boxShadow: '0 16px 36px rgba(0,0,0,0.22), 0 2px 8px rgba(0,0,0,0.08), inset 0 1px 0 rgba(255,255,255,0.1)'
+                boxShadow: 'var(--shadow-sheet)'
               }}
             >
-              {/* 指向悬浮球的气泡小尖角 (根据靠左/靠右自适应朝向) */}
-              {isRightSide ? (
-                <>
-                  <div 
-                    className="absolute -right-2 top-1/2 -translate-y-1/2 w-0 h-0 border-y-[6px] border-y-transparent border-l-[8px] pointer-events-none"
-                    style={{ borderLeftColor: 'var(--border-medium)' }}
-                  />
-                  <div 
-                    className="absolute -right-[6px] top-1/2 -translate-y-1/2 w-0 h-0 border-y-[5px] border-y-transparent border-l-[6px] pointer-events-none"
-                    style={{ borderLeftColor: 'var(--bg-panel)' }}
-                  />
-                </>
-              ) : (
-                <>
-                  <div 
-                    className="absolute -left-2 top-1/2 -translate-y-1/2 w-0 h-0 border-y-[6px] border-y-transparent border-r-[8px] pointer-events-none"
-                    style={{ borderRightColor: 'var(--border-medium)' }}
-                  />
-                  <div 
-                    className="absolute -left-[6px] top-1/2 -translate-y-1/2 w-0 h-0 border-y-[5px] border-y-transparent border-r-[6px] pointer-events-none"
-                    style={{ borderRightColor: 'var(--bg-panel)' }}
-                  />
-                </>
-              )}
-
-              {/* 对话正文：关键数据直接在文本中高亮，无关闭按钮无冗余空白，句末统一为循环图标按钮 */}
               <div className="text-xs text-[var(--text-sub)] leading-relaxed select-text">
                 {dialogue.content}
                 {dialogue.canOrganize && (
                   <button
                     type="button"
                     onClick={handleExecuteReorder}
-                    className="inline-flex items-center justify-center w-5 h-5 ml-1.5 rounded-md bg-[var(--chip-bg)] hover:bg-[var(--chip-hover)] text-amber-500 hover:text-amber-400 border border-[var(--border-subtle)] transition-all active:scale-95 hover:scale-105 cursor-pointer align-middle shadow-2xs select-none"
+                    className="inline-flex items-center justify-center w-5 h-5 ml-1.5 rounded-md bg-[var(--chip-bg)] hover:bg-[var(--chip-hover)] text-[var(--accent-amber)] border-[0.5px] border-[var(--border-hairline)] transition-all active:scale-95 hover:scale-105 cursor-pointer align-middle select-none"
                     title="整理其他事情"
                   >
-                    <SlidersHorizontal className="w-2.5 h-2.5 stroke-[2.2]" />
+                    <SlidersHorizontal className="w-2.5 h-2.5 stroke-[1.65]" />
                   </button>
                 )}
               </div>
+
+              {activeSkin.skillName && (
+                <div className="mt-2.5 pt-2 border-t border-[var(--border-hairline)] flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => triggerCompanionAction('runjump')}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium border-[0.5px] transition-all active:scale-95 cursor-pointer ${
+                      actionOverride === 'runjump'
+                        ? 'bg-[var(--chip-hover)] text-[var(--text-main)] border-[var(--text-muted)]'
+                        : 'bg-[var(--chip-bg)] hover:bg-[var(--chip-hover)] text-[var(--text-sub)] hover:text-[var(--text-main)] border-[var(--border-hairline)]'
+                    }`}
+                  >
+                    <Footprints className="w-3 h-3 stroke-[1.65]" />
+                    <span>跑跳</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (onPreviewSkillAttack) {
+                        setIsPopoverOpen(false);
+                        onPreviewSkillAttack();
+                      } else {
+                        triggerCompanionAction('skill');
+                      }
+                    }}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium border-[0.5px] transition-all active:scale-95 cursor-pointer ${
+                      actionOverride === 'skill'
+                        ? 'bg-amber-500/20 text-[var(--accent-amber)] border-amber-500/40'
+                        : 'bg-[var(--chip-bg)] hover:bg-[var(--chip-hover)] text-[var(--accent-amber)] border-[var(--border-hairline)]'
+                    }`}
+                  >
+                    <Zap className="w-3 h-3 stroke-[1.65]" />
+                    <span>{activeSkin.skillName}</span>
+                  </button>
+                </div>
+              )}
             </motion.div>
           </>
         )}
       </AnimatePresence>
 
-      {/* ========================================================= */}
-      {/* 方案一温润呼吸光斑地台（去繁化简，衬托精灵球的物理弹跳） */}
-      {/* ========================================================= */}
+      {/* 磁吸呼吸光晕 */}
       <AnimatePresence>
         {isGestureActive && !isChomping && (
-          <div className="absolute inset-0 pointer-events-none z-0 flex items-center justify-center overflow-visible">
-            {/* 1. 伴侣身后柔和的暖心环境辉光 */}
+          <motion.div
+            key="gesture-magnet-glow"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0, transition: { duration: 0.2 } }}
+            className="absolute inset-0 pointer-events-none z-0 flex items-center justify-center overflow-visible"
+          >
             <motion.div
               initial={{ scale: 0.7, opacity: 0 }}
               animate={{
-                scale: [0.95, 1.1, 0.95],
-                opacity: [0.25, 0.45, 0.25]
+                scale: [0.95, 1.12, 0.95],
+                opacity: [0.22, 0.42, 0.22]
               }}
-              exit={{ scale: 0.7, opacity: 0, transition: { duration: 0.2 } }}
               transition={{ repeat: Infinity, duration: 1.8, ease: 'easeInOut' }}
               className="absolute -inset-3 rounded-full blur-xl pointer-events-none"
               style={{
-                background: `radial-gradient(circle, ${activeSkin.accentColor || '#f59e0b'}45 0%, ${activeSkin.accentColor || '#f59e0b'}12 65%, transparent 100%)`
+                background: `radial-gradient(circle, ${activeSkin.accentColor || 'var(--accent-cherry)'}40 0%, transparent 75%)`
               }}
             />
-
-            {/* 2. 伴侣脚下温润有机光斑地台 */}
-            <motion.div
-              initial={{ scale: 0.6, opacity: 0 }}
-              animate={{
-                scale: [0.95, 1.1, 0.95],
-                opacity: [0.45, 0.75, 0.45]
-              }}
-              exit={{ scale: 0.5, opacity: 0, transition: { duration: 0.18 } }}
-              transition={{ repeat: Infinity, duration: 1.6, ease: 'easeInOut' }}
-              className="absolute -bottom-2.5 left-1/2 -translate-x-1/2 w-[72px] h-[20px] rounded-full blur-[4px] pointer-events-none"
-              style={{
-                background: `radial-gradient(ellipse at center, ${activeSkin.accentColor || '#f59e0b'}80 0%, ${activeSkin.accentColor || '#f59e0b'}25 60%, transparent 85%)`
-              }}
-            />
-          </div>
+          </motion.div>
         )}
+      </AnimatePresence>
 
-        {/* 宠物斜上方小想法气泡 (带尾巴小圆点，呈现更精致小巧的纯矢量萌表情) */}
+      {/* 宠物斜上方小想法气泡 */}
+      <AnimatePresence>
         {((isGestureActive && !isChomping) || showFedThought) && (
           <motion.div
             key={showFedThought ? 'fed-thought' : isMagnetized ? 'magnet-thought' : 'wait-thought'}
@@ -633,107 +777,77 @@ const CuteCompanionThought: React.FC<{ mood: 'wait' | 'magnet' | 'fed' }> = ({ m
             exit={{ opacity: 0, y: -3, scale: 0.6, transition: { duration: 0.15 } }}
             transition={{
               y: { repeat: Infinity, duration: 1.6, ease: 'easeInOut' },
-              scale: { type: 'spring', stiffness: 450, damping: 24 }
+              scale: SPRING_BOUNCY
             }}
-            className={`absolute -top-7 ${isRightSide ? '-left-2 items-end' : '-right-2 items-start'} pointer-events-none select-none z-30 flex flex-col`}
+            className={`absolute -top-10 ${isRightSide ? '-left-3 items-end' : '-right-3 items-start'} pointer-events-none select-none z-30 flex flex-col`}
           >
-            {/* 想法主气泡 */}
-            <div
-              className="px-1.5 py-0.5 rounded-lg flex items-center justify-center shadow-md"
-              style={{
-                backgroundColor: 'color-mix(in srgb, var(--bg-panel) 96%, #ffffff 4%)',
-                backdropFilter: 'blur(16px)',
-                border: '1px solid var(--border-subtle)',
-                boxShadow: '0 3px 10px rgba(0,0,0,0.15)'
-              }}
-            >
-              <CuteCompanionThought mood={showFedThought ? 'fed' : isMagnetized ? 'magnet' : 'wait'} />
+            <div className="ios-glass px-1.5 py-1 rounded-2xl flex items-center justify-center shadow-[var(--shadow-card)] border-[0.5px] border-[var(--border-hairline)]">
+              <CuteCompanionThought
+                mood={showFedThought ? 'fed' : isMagnetized ? 'magnet' : 'wait'}
+                dexId={activeSkin.dexId}
+                petName={activeSkin.name}
+              />
             </div>
 
-            {/* 漫画风格的小想法尾巴圆点 (从气泡斜向指向宠物) */}
             <div className={`flex flex-col ${isRightSide ? 'items-end pr-1' : 'items-start pl-1'} gap-[1.5px] mt-[1.5px]`}>
-              <span 
-                className="w-1.5 h-1.5 rounded-full" 
-                style={{ 
-                  backgroundColor: 'color-mix(in srgb, var(--bg-panel) 96%, #ffffff 4%)',
-                  border: '0.5px solid var(--border-subtle)'
-                }} 
-              />
-              <span 
-                className="w-1 h-1 rounded-full opacity-80" 
-                style={{ 
-                  backgroundColor: 'color-mix(in srgb, var(--bg-panel) 96%, #ffffff 4%)',
-                  border: '0.5px solid var(--border-subtle)'
-                }} 
-              />
+              <span className="w-1.5 h-1.5 rounded-full ios-glass" />
+              <span className="w-1 h-1 rounded-full opacity-80 ios-glass" />
             </div>
           </motion.div>
         )}
       </AnimatePresence>
 
-      {/* 投喂命中瞬间的纯视觉华丽完成动效 (无闪烁文字，纯特效) */}
+      {/* Minimalist Feeding Burst: expanding hairline ring + 6 radial 4-point SVG sparkles */}
       <AnimatePresence>
         {isChomping && (
           <div className="absolute inset-0 pointer-events-none z-50 flex items-center justify-center overflow-visible">
-            {/* 1. 中心向外扩展并消散的透明光波环 */}
+            {/* 1. Expanding hairline ring */}
             <motion.div
-              initial={{ scale: 0.6, opacity: 0.9 }}
-              animate={{ scale: 2.4, opacity: 0 }}
-              transition={{ duration: 0.65, ease: 'easeOut' }}
-              className="absolute w-[48px] h-[48px] rounded-full border-2 border-amber-400"
-              style={{
-                boxShadow: '0 0 20px rgba(245, 158, 11, 0.7)'
-              }}
+              initial={{ scale: 0.7, opacity: 0.9 }}
+              animate={{ scale: 2.3, opacity: 0 }}
+              transition={{ duration: 0.52, ease: 'easeOut' }}
+              className="absolute w-[48px] h-[48px] rounded-full border-[1.5px] border-[var(--accent-cherry)]"
             />
 
-            {/* 2. 核心闪烁柔光球 */}
-            <motion.div
-              initial={{ scale: 0.8, opacity: 0.9 }}
-              animate={{ scale: 1.6, opacity: 0 }}
-              transition={{ duration: 0.45, ease: 'easeOut' }}
-              className="absolute w-[48px] h-[48px] rounded-full"
-              style={{
-                background: 'radial-gradient(circle, rgba(251, 191, 36, 0.6) 0%, rgba(244, 63, 94, 0.3) 60%, transparent 100%)'
-              }}
-            />
-
-            {/* 3. 八方向放射散落的喜悦粒子与星光花瓣 */}
-            {[
-              { icon: '✨', angle: 0, dist: 38 },
-              { icon: '🌸', angle: 45, dist: 34 },
-              { icon: '💖', angle: 90, dist: 40 },
-              { icon: '🍒', angle: 135, dist: 36 },
-              { icon: '✨', angle: 180, dist: 38 },
-              { icon: '⭐', angle: 225, dist: 34 },
-              { icon: '💖', angle: 270, dist: 40 },
-              { icon: '✨', angle: 315, dist: 36 }
-            ].map((p, idx) => {
-              const rad = (p.angle * Math.PI) / 180;
-              const targetX = Math.cos(rad) * p.dist;
-              const targetY = Math.sin(rad) * p.dist;
+            {/* 2. 6 radial geometric 4-point SVG sparkles */}
+            {[0, 60, 120, 180, 240, 300].map((angle, idx) => {
+              const rad = (angle * Math.PI) / 180;
+              const targetX = Math.cos(rad) * 34;
+              const targetY = Math.sin(rad) * 34;
+              const colorVar = idx % 2 === 0 ? 'var(--accent-cherry)' : 'var(--accent-amber)';
 
               return (
-                <motion.span
-                  key={idx}
+                <motion.svg
+                  key={angle}
+                  viewBox="0 0 12 12"
+                  width={8}
+                  height={8}
+                  fill="none"
                   initial={{ x: 0, y: 0, scale: 0.3, opacity: 1 }}
                   animate={{
                     x: targetX,
                     y: targetY,
-                    scale: [0.3, 1.25, 0.4],
+                    scale: [0.3, 1.15, 0.2],
                     opacity: [1, 1, 0]
                   }}
-                  transition={{ duration: 0.65, ease: 'easeOut' }}
-                  className="absolute text-xs select-none pointer-events-none drop-shadow-sm"
+                  transition={{ ...SPRING_BOUNCY, duration: 0.55 }}
+                  className="absolute pointer-events-none"
+                  style={{ color: colorVar }}
                 >
-                  {p.icon}
-                </motion.span>
+                  <path
+                    d="M6 1L7.1 4.9L11 6L7.1 7.1L6 11L4.9 7.1L1 6L4.9 4.9Z"
+                    stroke="currentColor"
+                    strokeWidth="1.5"
+                    strokeLinejoin="round"
+                  />
+                </motion.svg>
               );
             })}
           </div>
         )}
       </AnimatePresence>
 
-      {/* 跑轮伴侣主按钮 (支持神奇宝贝精灵球捕获弹跳晃动) */}
+      {/* 52px 精灵球悬浮伴侣枢纽 */}
       <motion.button
         id="floating-companion-ball"
         type="button"
@@ -745,88 +859,103 @@ const CuteCompanionThought: React.FC<{ mood: 'wait' | 'magnet' | 'fed' }> = ({ m
         onMouseLeave={handleMouseLeave}
         animate={
           isChomping
-            ? { scale: [1, 1.28, 0.9, 1.12, 1], y: [0, -6, 0] }
+            ? { scale: [1, 1.16, 0.94, 1.06, 1], y: [0, -5, 0], rotate: [0, -12, 10, -5, 0] }
             : isGestureActive
             ? {
-                y: [0, -10, 2, -5, 1, 0, 0, 0, 0],
-                rotate: [0, -12, 10, -7, 4, 0, 0, 0, 0],
-                scale: [1, 1.07, 0.95, 1.03, 1, 1, 1, 1, 1]
+                y: [0, -8, 2, -4, 0, 0, 0],
+                rotate: [0, -10, 8, -5, 0, 0, 0],
+                scale: [1, 1.06, 0.96, 1.02, 1, 1, 1]
               }
             : { scale: 1, y: 0, rotate: 0 }
         }
         transition={
           isChomping
-            ? { duration: 0.45, ease: 'easeOut' }
+            ? SPRING_BOUNCY
             : isGestureActive
             ? {
                 repeat: Infinity,
-                duration: 2.8,
-                ease: 'easeInOut',
-                times: [0, 0.1, 0.22, 0.35, 0.45, 0.55, 0.75, 0.9, 1]
+                duration: 2.6,
+                ease: 'easeInOut'
               }
             : { duration: 0.2 }
         }
-        whileHover={{ scale: isGestureActive ? 1.08 : 1.08 }}
+        whileHover={{ scale: 1.08 }}
         whileTap={{ scale: 0.94 }}
-        className="relative w-[48px] h-[48px] rounded-full flex items-center justify-center cursor-grab active:cursor-grabbing outline-none focus:outline-none select-none group z-10 overflow-visible touch-none"
+        className="relative w-[52px] h-[52px] rounded-full flex items-center justify-center cursor-grab active:cursor-grabbing outline-none focus:outline-none select-none group z-10 overflow-visible touch-none"
         style={buttonStyle}
         title={`${activeSkin.name} · 今日完成率 ${progressPercent}% (可按住拖拽定位，点击展开流转气泡)`}
       >
-        {/* 仓鼠专属跑轮旋转关键帧 (逆时针匹配向左跑动踏地) */}
-        <style>{`
-          @keyframes hamsterWheelSpinCCW {
-            from { transform: rotate(0deg); }
-            to { transform: rotate(-360deg); }
-          }
-        `}</style>
-
-        {/* 周围一圈动态指示进度的边框圆环 (仓鼠模式下整个圆环本地联动逆时针旋转模拟跑轮) */}
-        <div
-          className="absolute -inset-1 w-[56px] h-[56px] pointer-events-none origin-center"
-          style={
-            isHamsterSkin
-              ? {
-                  animation: `hamsterWheelSpinCCW ${animDur} linear infinite`,
-                  animationPlayState: isStationary ? 'paused' : 'running'
-                }
-              : undefined
-          }
-        >
-          <svg className="w-full h-full -rotate-90">
-            <circle
-              cx="28"
-              cy="28"
-              r="23"
-              fill="none"
-              stroke="var(--border-subtle)"
-              strokeWidth="2.5"
-            />
-            <circle
-              cx="28"
-              cy="28"
-              r="23"
-              fill="none"
-              stroke="url(#hamster-progress-gradient)"
-              strokeWidth="2.5"
-              strokeDasharray={144.5}
-              strokeDashoffset={144.5 - (144.5 * progressPercent) / 100}
-              strokeLinecap="round"
-              className="transition-all duration-700 ease-out"
-            />
+        {/* 精灵球极简质感底盘（上红下白 + 黑腰带 + 脉冲中心按钮） */}
+        <div className="absolute inset-0 rounded-full overflow-hidden pointer-events-none border border-slate-900/20 dark:border-white/20">
+          <svg viewBox="0 0 52 52" className="w-full h-full">
             <defs>
-              <linearGradient id="hamster-progress-gradient" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stopColor="#f59e0b" />
-                <stop offset="100%" stopColor="#10b981" />
+              <linearGradient id="pokeball-red" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#FF5B69" />
+                <stop offset="100%" stopColor="#E11D48" />
+              </linearGradient>
+              <linearGradient id="pokeball-white" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#FFFFFF" />
+                <stop offset="100%" stopColor="#E2E8F0" />
               </linearGradient>
             </defs>
+            {/* 上半球红壳 */}
+            <path d="M 0 26 A 26 26 0 0 1 52 26 Z" fill="url(#pokeball-red)" />
+            {/* 顶部高光弧 */}
+            <path d="M 9 16 A 18 18 0 0 1 28 7" fill="none" stroke="#FFFFFF" strokeWidth="2.2" strokeLinecap="round" opacity="0.48" />
+            {/* 下半球珍珠白壳 */}
+            <path d="M 0 26 A 26 26 0 0 0 52 26 Z" fill="url(#pokeball-white)" />
+            {/* 精灵球中线腰带 */}
+            <rect x="0" y="23.7" width="52" height="4.6" fill="#1E293B" />
+            {/* 中心卡扣外环 */}
+            <circle cx="26" cy="26" r="8.2" fill="#1E293B" />
+            <circle cx="26" cy="26" r="5.6" fill="#F8FAFC" />
+            <circle
+              cx="26"
+              cy="26"
+              r="3.2"
+              fill={isMagnetized || isChomping || actionOverride === 'skill' ? '#FACC15' : '#E2E8F0'}
+            />
+            {/* 轻微柔光托底，让宝可梦在红白底上更立体清晰 */}
+            <circle cx="26" cy="26" r="22" fill="#FFFFFF" opacity="0.16" />
           </svg>
         </div>
 
-        {/* 球内宠物渲染层：保持原生自然质感与高帧率动画，去除生硬的角度拉扯与翻转 */}
-        <div className="relative flex items-center justify-center w-full h-full pointer-events-none">
+        {/* 60px outer ultra-thin SVG progress ring (strokeWidth="1.75") */}
+        <div
+          className="absolute -inset-1 w-[60px] h-[60px] pointer-events-none origin-center"
+        >
+          <svg className="w-full h-full -rotate-90" viewBox="0 0 60 60">
+            <circle
+              cx="30"
+              cy="30"
+              r="26"
+              fill="none"
+              stroke="var(--border-hairline)"
+              strokeWidth="1.75"
+            />
+            <circle
+              cx="30"
+              cy="30"
+              r="26"
+              fill="none"
+              stroke={progressPercent === 100 ? 'var(--accent-emerald)' : 'var(--accent-cherry)'}
+              strokeWidth="1.75"
+              strokeDasharray={163.36}
+              strokeDashoffset={163.36 - (163.36 * progressPercent) / 100}
+              strokeLinecap="round"
+              className="transition-all duration-700 ease-out"
+            />
+          </svg>
+        </div>
+
+        {/* 球内宠物渲染层 */}
+        <div
+          className="relative flex items-center justify-center w-full h-full pointer-events-none z-10"
+          style={{ filter: 'drop-shadow(0 1.5px 2.5px rgba(15, 23, 42, 0.32))' }}
+        >
           <CompanionWidget {...companionProps} />
         </div>
       </motion.button>
-    </div>
+    </motion.div>
   );
 };

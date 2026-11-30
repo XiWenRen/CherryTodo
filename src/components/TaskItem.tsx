@@ -7,11 +7,13 @@ import {
   Calendar,
   Trash2,
   Check,
-  Plus
+  Plus,
+  MessageSquare
 } from 'lucide-react';
 import { TaskItem as ITaskItem, TaskCategory } from '../types';
 import { formatDynamicDueDate, extractDateTime } from '../utils/jev';
 import { CherryIcon } from './CherryIcon';
+import { SPRING_FLUID, SPRING_GENTLE } from '../design/motion';
 
 export interface CardRect {
   left: number;
@@ -350,19 +352,19 @@ export const TaskItem: React.FC<TaskItemProps> = ({
   if (isGhost) {
     return (
       <motion.div
-        layout
+        layout="position"
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
-        exit={{ opacity: 0, scale: 0.95 }}
-        transition={{ type: 'spring', stiffness: 420, damping: 30 }}
-        className="w-full rounded-xl border-2 border-dashed border-rose-400/40 dark:border-rose-400/30 bg-rose-500/[0.03] dark:bg-rose-500/[0.04] flex items-center justify-center select-none pointer-events-none transition-colors"
+        exit={{ opacity: 0, scale: 0.96 }}
+        transition={SPRING_GENTLE}
+        className="w-full rounded-[14px] border-[0.5px] border-dashed border-[var(--accent-cherry)]/45 bg-[var(--accent-cherry-subtle)]/40 flex items-center justify-center select-none pointer-events-none transition-colors"
         style={{
           height: cardRectRef.current?.height ? `${cardRectRef.current.height}px` : '48px',
           minHeight: '48px'
         }}
       >
-        <span className="text-[11px] font-medium text-rose-400/60 dark:text-rose-400/50 flex items-center gap-1.5 tracking-wider">
-          <span className="w-1.5 h-1.5 rounded-full bg-rose-400/50 animate-ping" />
+        <span className="text-[11px] font-medium text-[var(--accent-cherry)]/80 flex items-center gap-1.5 tracking-wide">
+          <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent-cherry)]/60 animate-ping" />
           <span>正在投喂...</span>
         </span>
       </motion.div>
@@ -372,14 +374,15 @@ export const TaskItem: React.FC<TaskItemProps> = ({
   return (
     <motion.div
       ref={cardRef}
-      layout
-      exit={{ opacity: 0, scale: 0.95 }}
-      transition={{ type: 'spring', stiffness: 420, damping: 30 }}
-      className="relative w-full rounded-xl overflow-hidden select-none group/card-wrapper bg-[var(--chip-bg)]/30"
+      data-task-card="true"
+      layout="position"
+      exit={{ opacity: 0, scale: 0.96 }}
+      transition={SPRING_GENTLE}
+      className="relative w-full rounded-[14px] overflow-hidden select-none group/card-wrapper bg-[var(--chip-bg)]/30"
     >
       {/* Swipe Action Floating Dock Behind Card (Revealed on Left Swipe) */}
       {!task.completed && !isEditing && !isBatchMode && (
-        <div className="absolute inset-y-0 right-0 w-[142px] flex items-center justify-end gap-1.5 p-1.5 z-0">
+        <div className="absolute inset-y-0 right-0 w-[132px] flex items-center justify-end gap-1.5 p-1 z-0">
           {/* 延后 Capsule Button */}
           <button
             type="button"
@@ -388,13 +391,11 @@ export const TaskItem: React.FC<TaskItemProps> = ({
               onDefer?.(task.id);
               setSwipeOffset(0);
             }}
-            className="h-full w-[62px] rounded-xl flex flex-col items-center justify-center gap-1 bg-amber-500/10 hover:bg-amber-500/20 active:scale-95 border border-amber-500/25 text-amber-500 dark:text-amber-400 transition-all cursor-pointer shadow-xs select-none group/defer"
+            className="h-[calc(100%-2px)] w-[58px] rounded-[12px] flex flex-col items-center justify-center gap-1 bg-[var(--accent-amber)]/12 hover:bg-[var(--accent-amber)]/20 active:scale-95 border-[0.5px] border-[var(--accent-amber)]/25 text-[var(--accent-amber)] transition-all cursor-pointer select-none"
             title="顺延至明天"
           >
-            <div className="w-6 h-6 rounded-lg bg-amber-500/15 flex items-center justify-center group-hover/defer:scale-110 transition-transform">
-              <Calendar className="w-3.5 h-3.5 text-amber-500 stroke-[2.2]" />
-            </div>
-            <span className="text-[10.5px] font-medium tracking-wide">延后</span>
+            <Calendar className="w-3.5 h-3.5 stroke-[1.65]" />
+            <span className="text-[10px] font-medium tracking-wide">延后</span>
           </button>
 
           {/* 删除 Capsule Button */}
@@ -405,13 +406,11 @@ export const TaskItem: React.FC<TaskItemProps> = ({
               onDelete(task.id);
               setSwipeOffset(0);
             }}
-            className="h-full w-[62px] rounded-xl flex flex-col items-center justify-center gap-1 bg-rose-500/10 hover:bg-rose-500/20 active:scale-95 border border-rose-500/25 text-rose-500 dark:text-rose-400 transition-all cursor-pointer shadow-xs select-none group/del"
+            className="h-[calc(100%-2px)] w-[58px] rounded-[12px] flex flex-col items-center justify-center gap-1 bg-[var(--accent-cherry-subtle)] hover:bg-[var(--accent-cherry)]/20 active:scale-95 border-[0.5px] border-[var(--accent-cherry)]/25 text-[var(--accent-cherry)] transition-all cursor-pointer select-none"
             title="快速删除"
           >
-            <div className="w-6 h-6 rounded-lg bg-rose-500/15 flex items-center justify-center group-hover/del:scale-110 transition-transform">
-              <Trash2 className="w-3.5 h-3.5 text-rose-500 stroke-[2.2]" />
-            </div>
-            <span className="text-[10.5px] font-medium tracking-wide">删除</span>
+            <Trash2 className="w-3.5 h-3.5 stroke-[1.65]" />
+            <span className="text-[10px] font-medium tracking-wide">删除</span>
           </button>
         </div>
       )}
@@ -420,10 +419,10 @@ export const TaskItem: React.FC<TaskItemProps> = ({
       <motion.div
         drag={!isEditing && !isBatchMode && !task.completed ? "x" : false}
         dragDirectionLock
-        dragConstraints={{ left: -142, right: 0 }}
-        dragElastic={0.12}
+        dragConstraints={{ left: -132, right: 0 }}
+        dragElastic={0.25}
         animate={{ x: swipeOffset }}
-        transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+        transition={SPRING_FLUID}
         onDragStart={() => {
           if (longPressTimerRef.current) {
             clearTimeout(longPressTimerRef.current);
@@ -432,7 +431,7 @@ export const TaskItem: React.FC<TaskItemProps> = ({
         }}
         onDragEnd={(_, info) => {
           if (info.offset.x < -45 || info.velocity.x < -200) {
-            setSwipeOffset(-142);
+            setSwipeOffset(-132);
           } else {
             setSwipeOffset(0);
           }
@@ -453,36 +452,36 @@ export const TaskItem: React.FC<TaskItemProps> = ({
           WebkitUserSelect: 'none',
           userSelect: 'none'
         }}
-        className={`relative z-10 w-full rounded-xl px-3.5 py-2.5 transition-all duration-150 border acrylic-card select-none cursor-pointer ${
+        className={`relative z-10 w-full rounded-[14px] px-3.5 py-2.5 transition-colors duration-150 bg-[var(--bg-card)] border-[0.5px] shadow-[var(--shadow-card)] select-none cursor-pointer ${
           task.completed
             ? 'opacity-50 border-transparent'
             : isSelected
-            ? 'border-[var(--accent-bg)]/60 bg-[var(--chip-bg)] shadow-xs ring-1 ring-[var(--accent-bg)]/20'
+            ? 'border-[var(--accent-bg)]/50 bg-[var(--chip-bg)] ring-1 ring-[var(--accent-bg)]/15'
             : isOverdue
-            ? 'border-rose-500/30 hover:border-rose-500/50'
-            : 'hover:border-[var(--border-hover)]'
-        } ${swipeOffset < 0 ? 'shadow-[-6px_0_18px_rgba(0,0,0,0.18)] border-[var(--border-medium)] bg-[var(--bg-card)]' : ''}`}
+            ? 'border-[var(--accent-cherry)]/35 hover:border-[var(--accent-cherry)]/55'
+            : 'border-[var(--border-hairline)] hover:bg-[var(--bg-card-hover)] hover:border-[var(--border-hover)]'
+        } ${swipeOffset < 0 ? 'shadow-[-8px_0_20px_rgba(0,0,0,0.16)]' : ''}`}
       >
         {!isEditing ? (
           <div className="flex items-start justify-between gap-2">
             {/* Main Task Information */}
             <div className="flex-1 min-w-0">
               {/* Title Row */}
-              <div className="flex items-start gap-1.5 min-w-0">
+              <div className="flex items-start gap-2 min-w-0">
                 {/* Batch Mode Checkbox */}
                 {isBatchMode && (
                   <div
-                    className={`mr-2 mt-0.5 w-4 h-4 rounded-md flex items-center justify-center shrink-0 transition-all pointer-events-none border ${
+                    className={`mt-0.5 w-4 h-4 rounded-[5px] flex items-center justify-center shrink-0 transition-all pointer-events-none border-[0.5px] ${
                       isSelected
-                        ? 'bg-[var(--accent-bg)] border-[var(--accent-bg)] text-[var(--accent-fg)] shadow-xs'
+                        ? 'bg-[var(--accent-bg)] border-transparent text-[var(--accent-fg)]'
                         : 'border-[var(--border-medium)] bg-[var(--bg-input)]'
                     }`}
                   >
-                    {isSelected && <Check className="w-3 h-3 stroke-[3]" />}
+                    {isSelected && <Check className="w-3 h-3 stroke-[2.5]" />}
                   </div>
                 )}
 
-                {/* Ultra-Minimalist Cherry Clock Entry: Single icon on the far left of task title */}
+                {/* Ultra-Minimalist Cherry Clock Entry: 24px hit target with 16px monoline CherryIcon */}
                 {!isBatchMode && onStartCherryClock && !task.completed && (
                   <button
                     type="button"
@@ -490,10 +489,10 @@ export const TaskItem: React.FC<TaskItemProps> = ({
                       e.stopPropagation();
                       onStartCherryClock(task);
                     }}
-                    className="mt-[1px] inline-flex items-center justify-center shrink-0 hover:scale-125 active:scale-90 transition-transform cursor-pointer select-none group/cherry-btn"
+                    className="-ml-1 -mt-0.5 w-6 h-6 rounded-full inline-flex items-center justify-center shrink-0 text-[var(--text-sub)] hover:text-[var(--accent-cherry)] hover:scale-115 active:scale-90 transition-all cursor-pointer select-none"
                     title="开启樱桃时钟倒计时"
                   >
-                    <CherryIcon size={16} className="filter drop-shadow-[0_1px_3px_rgba(244,63,94,0.4)]" />
+                    <CherryIcon size={16} />
                   </button>
                 )}
 
@@ -504,234 +503,301 @@ export const TaskItem: React.FC<TaskItemProps> = ({
                         setIsEditing(true);
                       }
                     }}
-                    className={`text-sm select-none font-normal leading-snug break-words transition-colors ${
+                    className={`text-[14.5px] select-none font-[450] leading-[20px] tracking-[-0.01em] break-words transition-colors ${
                       task.completed
                         ? 'line-through text-[var(--text-faint)]'
                         : isBatchMode
                         ? 'text-[var(--text-main)]'
-                        : 'text-[var(--text-main)] hover:text-cyan-400'
+                        : 'text-[var(--text-main)] hover:text-[var(--accent-sky)]'
                     }`}
                     title={isBatchMode ? "点击选择待办" : "点击快速编辑文本"}
                   >
                     {task.title}
                   </span>
 
-                {/* Stale warning */}
-                {task.isStale && !task.completed && (
-                  <span className="inline-flex items-center gap-0.5 text-[9px] text-amber-500 bg-amber-500/10 px-1 py-0.2 rounded font-mono shrink-0">
-                    <AlertCircle className="w-2.5 h-2.5" />
-                    停滞
-                  </span>
-                )}
-              </div>
-            </div>
-
-            {/* Ultra-Minimalist Meta Row: Tiny clean typography for date and tags */}
-            <div className="mt-1 flex items-center gap-2 flex-wrap text-[10px] text-[var(--text-faint)]">
-              {/* Due Date: dynamic live color and relative calculation from concrete timestamp */}
-              {dueStatus.hasDueDate && (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setIsEditing(true);
-                  }}
-                  className={`inline-flex items-center gap-1 transition-colors hover:opacity-100 ${dueStatus.colorClass}`}
-                  title={`${dueStatus.fullExactDate} (${dueStatus.relativeDesc || '正常'}) · 点击修改截止时间`}
-                >
-                  <Clock className="w-2.5 h-2.5 opacity-80" />
-                  <span>{dueStatus.displayDate}</span>
-                  {dueStatus.relativeDesc && isOverdue && (
-                    <span className="text-[9px] px-1 py-0.2 rounded bg-rose-500/15 text-rose-400 font-mono">
-                      {dueStatus.relativeDesc}
+                  {/* Stale warning */}
+                  {task.isStale && !task.completed && (
+                    <span className="inline-flex items-center gap-0.5 text-[10px] text-[var(--accent-amber)] bg-[var(--accent-amber)]/10 px-1.5 py-[1px] rounded-md font-medium shrink-0">
+                      <AlertCircle className="w-2.5 h-2.5 stroke-[1.65]" />
+                      <span>停滞</span>
                     </span>
                   )}
-                </button>
-              )}
+                </div>
+              </div>
 
-              {/* Tags: clean typographic tags without bulky frames */}
-              {task.tags.map(tag => (
-                <span
-                  key={tag}
-                  className="inline-flex items-center gap-0.5 text-[var(--text-sub)] hover:text-[var(--text-main)] transition-colors group/tag"
-                >
-                  <span>#{tag}</span>
+              {/* Ultra-Minimalist Meta Row */}
+              <div className="mt-1.5 flex items-center gap-2 flex-wrap text-[11px] text-[var(--text-faint)]">
+                {task.isEnriching && !task.completed && (
+                  <span className="inline-flex items-center gap-1 text-[10px] text-[var(--accent-sky)] bg-[var(--accent-sky)]/10 border-[0.5px] border-[var(--accent-sky)]/25 px-1.5 py-[1px] rounded-md font-medium animate-pulse">
+                    <span>AI 解析中...</span>
+                  </span>
+                )}
+                {/* Due Date: tabular-nums */}
+                {dueStatus.hasDueDate && (
                   <button
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation();
-                      handleRemoveTag(tag);
+                      setIsEditing(true);
                     }}
-                    className="opacity-0 group-hover/tag:opacity-100 hover:text-rose-400 transition-opacity ml-0.5"
-                    title={`移除标签 #${tag}`}
-                  >
-                    <X className="w-2 h-2" />
-                  </button>
-                </span>
-              ))}
-
-              {/* Minimal inline tag adder */}
-              {showTagInput ? (
-                <div 
-                  className="inline-flex items-center gap-1 bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded px-1 py-0.2"
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  <input
-                    type="text"
-                    autoFocus
-                    placeholder="标签名"
-                    value={newTagInput}
-                    onChange={(e) => setNewTagInput(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') handleAddTag();
-                      if (e.key === 'Escape') handleCancelAddTag();
-                    }}
-                    className="w-14 text-[10px] bg-transparent text-[var(--text-main)] outline-none"
-                  />
-                  <button
-                    type="button"
-                    onClick={handleAddTag}
-                    className="text-[10px] text-[var(--text-main)] hover:underline font-medium"
-                  >
-                    确定
-                  </button>
-                  <span className="text-[9px] opacity-40">/</span>
-                  <button
-                    type="button"
-                    onClick={handleCancelAddTag}
-                    className="text-[10px] text-[var(--text-faint)] hover:text-rose-400"
-                  >
-                    取消
-                  </button>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setShowTagInput(true);
-                  }}
-                  className="hover:text-[var(--text-sub)] transition-colors opacity-70 hover:opacity-100"
-                  title="添加标签"
-                >
-                  +标签
-                </button>
-              )}
-
-              {/* +补充 快捷入口 */}
-              {!task.completed && (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setShowNewNoteInput(true);
-                    setIsEditing(true);
-                  }}
-                  className="hover:text-amber-500 transition-colors opacity-70 hover:opacity-100 flex items-center gap-0.5"
-                  title="添加补充内容/备注"
-                >
-                  +补充
-                </button>
-              )}
-            </div>
-
-            {/* Supplemental Notes / Info if any */}
-            {task.notes && task.notes.length > 0 && (
-              <div className="mt-2 space-y-1">
-                {task.notes.map((note, idx) => (
-                  <div
-                    key={idx}
-                    onClick={(e) => {
-                      if (!isBatchMode) {
-                        e.stopPropagation();
-                        setIsEditing(true);
-                      }
-                    }}
-                    className={`flex items-start gap-1.5 text-[11px] text-[var(--text-sub)] bg-[var(--chip-bg)]/80 border border-[var(--chip-border)]/60 rounded-md px-2 py-1 leading-relaxed ${
-                      !isBatchMode ? 'cursor-pointer hover:border-amber-500/40 hover:bg-[var(--chip-bg)] transition-colors' : ''
+                    className={`inline-flex items-center gap-1 tabular-nums px-1.5 py-0.5 rounded-md transition-colors hover:opacity-100 cursor-pointer ${
+                      isOverdue
+                        ? 'bg-[var(--accent-cherry-subtle)] text-[var(--accent-cherry)] font-medium'
+                        : dueStatus.colorClass
                     }`}
-                    title={!isBatchMode ? "点击编辑补充内容" : undefined}
+                    title={`${dueStatus.fullExactDate} (${dueStatus.relativeDesc || '正常'}) · 点击修改截止时间`}
                   >
-                    <span className="text-amber-500/90 shrink-0 font-medium select-none">💬 补充:</span>
-                    <span className="flex-1 break-words">{note}</span>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            {/* Cherry Clock Subtasks: strictly read-only, automatically created on timer completion */}
-            {task.cherrySubtasks && task.cherrySubtasks.length > 0 && (
-              <div className="mt-2.5 pt-2 border-t border-[var(--border-subtle)]/40 space-y-1.5">
-                <div className="flex items-center justify-between text-[10px] text-rose-400 font-medium">
-                  <span className="flex items-center gap-1">
-                    <span className="text-xs">🍒</span>
-                    <span>樱桃专注记录 ({task.cherrySubtasks.length}次)</span>
-                  </span>
-                  <span className="text-[9px] text-[var(--text-faint)]">
-                    累计 {task.cherrySubtasks.reduce((sum, c) => sum + (c.durationMinutes || 25), 0)} 分钟
-                  </span>
-                </div>
-                <div className="space-y-1">
-                  {task.cherrySubtasks.map((cherry, idx) => (
-                    <div
-                      key={cherry.id || idx}
-                      className="flex items-center justify-between text-[10px] bg-rose-500/5 border border-rose-500/15 rounded-md px-2 py-1 select-none"
-                    >
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-[11px]">🍒</span>
-                        <span className="font-medium text-[var(--text-main)]">
-                          {cherry.title || `专注完成 (${cherry.durationMinutes}m)`}
-                        </span>
-                        <span className="text-[9px] text-rose-400 font-mono">
-                          {cherry.durationMinutes}分钟
-                        </span>
-                      </div>
-                      <span className="text-[9px] text-[var(--text-faint)] font-mono">
-                        {new Date(cherry.completedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                    <Clock className="w-3 h-3 stroke-[1.65] opacity-85" />
+                    <span>{dueStatus.displayDate}</span>
+                    {dueStatus.relativeDesc && isOverdue && (
+                      <span className="text-[10px] font-medium opacity-90">
+                        · {dueStatus.relativeDesc}
                       </span>
+                    )}
+                  </button>
+                )}
+
+                {/* Tags: clean typographic tags without bulky frames */}
+                {task.tags.map(tag => (
+                  <span
+                    key={tag}
+                    className="inline-flex items-center gap-0.5 text-[var(--text-sub)] hover:text-[var(--text-main)] transition-colors group/tag"
+                  >
+                    <span>#{tag}</span>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleRemoveTag(tag);
+                      }}
+                      className="opacity-0 group-hover/tag:opacity-100 hover:text-[var(--accent-cherry)] transition-opacity ml-0.5 cursor-pointer"
+                      title={`移除标签 #${tag}`}
+                    >
+                      <X className="w-2.5 h-2.5 stroke-[1.65]" />
+                    </button>
+                  </span>
+                ))}
+
+                {/* Minimal inline tag adder */}
+                {showTagInput ? (
+                  <div 
+                    className="inline-flex items-center gap-1 bg-[var(--bg-input)] border-[0.5px] border-[var(--border-hairline)] rounded-md px-1.5 py-0.5"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <input
+                      type="text"
+                      autoFocus
+                      placeholder="标签名"
+                      value={newTagInput}
+                      onChange={(e) => setNewTagInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') handleAddTag();
+                        if (e.key === 'Escape') handleCancelAddTag();
+                      }}
+                      className="w-14 text-[11px] bg-transparent text-[var(--text-main)] outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleAddTag}
+                      className="text-[11px] text-[var(--text-main)] hover:underline font-medium cursor-pointer"
+                    >
+                      确定
+                    </button>
+                    <span className="text-[10px] opacity-40">/</span>
+                    <button
+                      type="button"
+                      onClick={handleCancelAddTag}
+                      className="text-[11px] text-[var(--text-faint)] hover:text-[var(--accent-cherry)] cursor-pointer"
+                    >
+                      取消
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setShowTagInput(true);
+                    }}
+                    className="hover:text-[var(--text-sub)] transition-colors opacity-75 hover:opacity-100 cursor-pointer"
+                    title="添加标签"
+                  >
+                    +标签
+                  </button>
+                )}
+
+                {/* +补充 快捷入口 */}
+                {!task.completed && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setShowNewNoteInput(true);
+                      setIsEditing(true);
+                    }}
+                    className="hover:text-[var(--accent-amber)] transition-colors opacity-75 hover:opacity-100 flex items-center gap-0.5 cursor-pointer"
+                    title="添加补充内容/备注"
+                  >
+                    +补充
+                  </button>
+                )}
+              </div>
+
+              {/* Supplemental Notes / Info if any */}
+              {task.notes && task.notes.length > 0 && (
+                <div className="mt-2 space-y-1">
+                  {task.notes.map((note, idx) => (
+                    <div
+                      key={idx}
+                      onClick={(e) => {
+                        if (!isBatchMode) {
+                          e.stopPropagation();
+                          setIsEditing(true);
+                        }
+                      }}
+                      className={`flex items-start gap-1.5 text-[11px] text-[var(--text-sub)] bg-[var(--chip-bg)] border-[0.5px] border-[var(--border-hairline)] rounded-[8px] px-2.5 py-1.5 leading-relaxed ${
+                        !isBatchMode ? 'cursor-pointer hover:border-[var(--accent-amber)]/40 transition-colors' : ''
+                      }`}
+                      title={!isBatchMode ? "点击编辑补充内容" : undefined}
+                    >
+                      <span className="text-[var(--accent-amber)] shrink-0 font-medium select-none inline-flex items-center gap-1 mt-0.5">
+                        <MessageSquare className="w-3 h-3 stroke-[1.65]" />
+                        <span>补充:</span>
+                      </span>
+                      <span className="flex-1 break-words">{note}</span>
                     </div>
                   ))}
                 </div>
-              </div>
-            )}
-          </div>
-          {/* Note: All hover action buttons completely removed per user request for pure minimalism */}
-        </div>
-      ) : (
-        /* Edit Mode */
-        <div className="space-y-2 py-0.5" onClick={(e) => e.stopPropagation()}>
-          <input
-            type="text"
-            value={editTitle}
-            onChange={(e) => setEditTitle(e.target.value)}
-            className="w-full text-sm bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-lg px-2.5 py-1 text-[var(--text-main)] outline-none focus:border-[var(--accent-bg)]"
-            placeholder="任务标题"
-            autoFocus
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') handleSaveEdit();
-              if (e.key === 'Escape') setIsEditing(false);
-            }}
-          />
+              )}
 
-          <div className="flex items-center gap-2 flex-wrap text-xs">
-            <div className="relative flex-1 min-w-[150px] flex items-center">
-              <input
-                type="text"
-                value={editDueDate}
-                onChange={(e) => setEditDueDate(e.target.value)}
-                placeholder="截止时间 (输入或点击日历)"
-                className="w-full text-xs bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-lg pl-2 pr-7 py-1 text-[var(--text-main)] outline-none focus:border-[var(--accent-bg)]"
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') handleSaveEdit();
-                }}
-              />
-              <label 
-                className="absolute right-1 w-6 h-6 flex items-center justify-center cursor-pointer text-[var(--text-sub)] hover:text-rose-500 rounded hover:bg-[var(--chip-bg)] transition-colors"
-                title="选择日期和时间"
-              >
-                <Calendar className="w-3.5 h-3.5 pointer-events-none" />
+              {/* Cherry Clock Subtasks: strictly read-only, automatically created on timer completion */}
+              {task.cherrySubtasks && task.cherrySubtasks.length > 0 && (
+                <div className="mt-2.5 pt-2 border-t-[0.5px] border-[var(--border-hairline)] space-y-1.5">
+                  <div className="flex items-center justify-between text-[11px] text-[var(--accent-cherry)] font-medium">
+                    <span className="flex items-center gap-1.5">
+                      <CherryIcon size={13} />
+                      <span className="tabular-nums">樱桃专注记录 ({task.cherrySubtasks.length}次)</span>
+                    </span>
+                    <span className="text-[10px] text-[var(--text-faint)] tabular-nums">
+                      累计 {task.cherrySubtasks.reduce((sum, c) => sum + (c.durationMinutes || 25), 0)} 分钟
+                    </span>
+                  </div>
+                  <div className="space-y-1">
+                    {task.cherrySubtasks.map((cherry, idx) => (
+                      <div
+                        key={cherry.id || idx}
+                        className="flex items-center justify-between text-[11px] bg-[var(--accent-cherry-subtle)]/60 border-[0.5px] border-[var(--accent-cherry)]/20 rounded-[8px] px-2.5 py-1 select-none"
+                      >
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <CherryIcon size={12} className="text-[var(--accent-cherry)] shrink-0" />
+                          <span className="font-medium text-[var(--text-main)] truncate">
+                            {(cherry.title || `专注完成 (${cherry.durationMinutes}m)`).replace(/^🍒\s*/, '')}
+                          </span>
+                          <span className="text-[10px] text-[var(--accent-cherry)] tabular-nums shrink-0">
+                            {cherry.durationMinutes}m
+                          </span>
+                        </div>
+                        <span className="text-[10px] text-[var(--text-faint)] tabular-nums shrink-0 ml-2">
+                          {new Date(cherry.completedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        ) : (
+          /* Clean Inline Edit Mode */
+          <div className="space-y-2.5 py-0.5" onClick={(e) => e.stopPropagation()}>
+            <input
+              type="text"
+              value={editTitle}
+              onChange={(e) => setEditTitle(e.target.value)}
+              className="w-full text-[14.5px] font-medium bg-transparent border-b-[0.5px] border-[var(--border-medium)] focus:border-[var(--accent-bg)] pb-1 text-[var(--text-main)] outline-none transition-colors"
+              placeholder="任务标题"
+              autoFocus
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') handleSaveEdit();
+                if (e.key === 'Escape') setIsEditing(false);
+              }}
+            />
+
+            <div className="flex items-center gap-1.5 flex-wrap text-xs">
+              <div className="relative flex-1 min-w-[140px] flex items-center">
                 <input
-                  ref={datetimeInputRef}
+                  type="text"
+                  value={editDueDate}
+                  onChange={(e) => setEditDueDate(e.target.value)}
+                  placeholder="截止时间 (输入或选时)"
+                  className="w-full text-xs tabular-nums bg-[var(--bg-input)] border-[0.5px] border-[var(--border-hairline)] rounded-[9px] pl-2.5 pr-7 py-1.5 text-[var(--text-main)] outline-none focus:border-[var(--border-hover)]"
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') handleSaveEdit();
+                  }}
+                />
+                <label 
+                  className="absolute right-1 w-6 h-6 flex items-center justify-center cursor-pointer text-[var(--text-sub)] hover:text-[var(--accent-cherry)] rounded-md hover:bg-[var(--chip-bg)] transition-colors"
+                  title="选择日期和时间"
+                >
+                  <Calendar className="w-3.5 h-3.5 stroke-[1.65] pointer-events-none" />
+                  <input
+                    ref={datetimeInputRef}
+                    type="datetime-local"
+                    value={getPickerValueFromStr(editDueDate, task)}
+                    onChange={handlePickerChange}
+                    className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
+                    onClick={(e) => {
+                      try {
+                        (e.target as HTMLInputElement).showPicker?.();
+                      } catch {}
+                    }}
+                  />
+                </label>
+              </div>
+
+              {/* Compact Category Segmented Chips */}
+              <div className="inline-flex items-center p-0.5 rounded-[9px] bg-[var(--chip-bg)] border-[0.5px] border-[var(--border-hairline)]">
+                {(['即刻完成', '近期完成', '规划待办'] as TaskCategory[]).map(cat => (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => setEditCategory(cat)}
+                    className={`px-2 py-1 rounded-[7px] text-[11px] transition-all cursor-pointer ${
+                      editCategory === cat
+                        ? 'bg-[var(--bg-card)] text-[var(--text-main)] font-semibold shadow-[var(--shadow-card)]'
+                        : 'text-[var(--text-sub)] hover:text-[var(--text-main)]'
+                    }`}
+                  >
+                    {cat.slice(0, 2)}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex items-center gap-1 ml-auto">
+                <button
+                  type="button"
+                  onClick={() => setIsEditing(false)}
+                  className="px-2.5 py-1 text-xs rounded-full text-[var(--text-sub)] hover:text-[var(--text-main)] hover:bg-[var(--chip-bg)] transition-colors cursor-pointer"
+                >
+                  取消
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSaveEdit}
+                  className="px-3 py-1 text-xs bg-[var(--accent-bg)] text-[var(--accent-fg)] rounded-full hover:opacity-90 font-medium transition-opacity cursor-pointer"
+                >
+                  保存
+                </button>
+              </div>
+            </div>
+
+            {/* Quick deadline presets */}
+            <div className="flex items-center gap-1.5 flex-wrap text-[11px] text-[var(--text-sub)] pt-0.5 select-none">
+              <span className="text-[var(--text-faint)]">快速设定:</span>
+              <label className="relative px-2 py-0.5 rounded-full bg-[var(--accent-cherry-subtle)] hover:opacity-90 text-[var(--accent-cherry)] font-medium cursor-pointer transition-opacity flex items-center gap-1">
+                <Calendar className="w-3 h-3 stroke-[1.65] pointer-events-none" />
+                <span>日历选时</span>
+                <input
                   type="datetime-local"
                   value={getPickerValueFromStr(editDueDate, task)}
                   onChange={handlePickerChange}
@@ -743,198 +809,134 @@ export const TaskItem: React.FC<TaskItemProps> = ({
                   }}
                 />
               </label>
-            </div>
-
-            <select
-              value={editCategory}
-              onChange={(e) => setEditCategory(e.target.value as TaskCategory)}
-              className="text-xs bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-lg px-2 py-1 text-[var(--text-main)] outline-none"
-            >
-              <option value="即刻完成">即刻完成</option>
-              <option value="近期完成">近期完成</option>
-              <option value="规划待办">规划待办</option>
-            </select>
-
-            <button
-              type="button"
-              onClick={handleSaveEdit}
-              className="px-2.5 py-1 text-xs bg-[var(--accent-bg)] text-[var(--accent-fg)] rounded-lg hover:opacity-90 font-medium transition-opacity"
-            >
-              保存
-            </button>
-            <button
-              type="button"
-              onClick={() => setIsEditing(false)}
-              className="px-2 py-1 text-xs text-[var(--text-faint)] hover:text-[var(--text-main)] transition-colors"
-            >
-              取消
-            </button>
-          </div>
-
-          {/* Quick deadline presets */}
-          <div className="flex items-center gap-1.5 flex-wrap text-[10px] text-[var(--text-sub)] pt-0.5 select-none">
-            <span className="text-[var(--text-faint)]">快速设定:</span>
-            <label className="relative px-1.5 py-0.5 rounded bg-rose-500/10 hover:bg-rose-500/20 text-rose-500 font-medium cursor-pointer transition-colors flex items-center gap-1">
-              <Calendar className="w-3 h-3 pointer-events-none" />
-              <span>日历选时</span>
-              <input
-                type="datetime-local"
-                value={getPickerValueFromStr(editDueDate, task)}
-                onChange={handlePickerChange}
-                className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
-                onClick={(e) => {
-                  try {
-                    (e.target as HTMLInputElement).showPicker?.();
-                  } catch {}
-                }}
-              />
-            </label>
-            <button
-              type="button"
-              onClick={() => setEditDueDate('今天 18:00')}
-              className="px-1.5 py-0.5 rounded bg-[var(--chip-bg)] hover:bg-[var(--border-subtle)] text-[var(--text-sub)] transition-colors"
-            >
-              今天 18:00
-            </button>
-            <button
-              type="button"
-              onClick={() => setEditDueDate('明天 10:00')}
-              className="px-1.5 py-0.5 rounded bg-[var(--chip-bg)] hover:bg-[var(--border-subtle)] text-[var(--text-sub)] transition-colors"
-            >
-              明天 10:00
-            </button>
-            <button
-              type="button"
-              onClick={() => setEditDueDate('后天 18:00')}
-              className="px-1.5 py-0.5 rounded bg-[var(--chip-bg)] hover:bg-[var(--border-subtle)] text-[var(--text-sub)] transition-colors"
-            >
-              后天 18:00
-            </button>
-            <button
-              type="button"
-              onClick={() => setEditDueDate('这周五 18:00')}
-              className="px-1.5 py-0.5 rounded bg-[var(--chip-bg)] hover:bg-[var(--border-subtle)] text-[var(--text-sub)] transition-colors"
-            >
-              这周五 18:00
-            </button>
-            {editDueDate && (
-              <button
-                type="button"
-                onClick={() => setEditDueDate('')}
-                className="px-1.5 py-0.5 rounded text-rose-400 hover:bg-rose-500/10 transition-colors ml-1"
-              >
-                清空截止
-              </button>
-            )}
-          </div>
-
-          {/* 补充内容 / 备注编辑区 */}
-          <div className="mt-3 pt-2.5 border-t border-[var(--border-subtle)]/70 space-y-2">
-            <div className="flex items-center justify-between text-xs">
-              <span className="font-medium text-[var(--text-sub)] flex items-center gap-1.5">
-                <span className="text-amber-500 text-sm">💬</span>
-                <span>补充内容 / 备注</span>
-                {editNotes.length > 0 && (
-                  <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-[var(--chip-bg)] text-[var(--text-faint)]">
-                    {editNotes.length}条
-                  </span>
-                )}
-              </span>
-              {!showNewNoteInput && (
+              {['今天 18:00', '明天 10:00', '后天 18:00', '这周五 18:00'].map(preset => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => setEditDueDate(preset)}
+                  className="px-2 py-0.5 rounded-full tabular-nums bg-[var(--chip-bg)] hover:bg-[var(--chip-hover)] text-[var(--text-sub)] transition-colors cursor-pointer"
+                >
+                  {preset}
+                </button>
+              ))}
+              {editDueDate && (
                 <button
                   type="button"
-                  onClick={() => setShowNewNoteInput(true)}
-                  className="text-xs text-amber-500 hover:text-amber-400 font-medium flex items-center gap-1 transition-colors"
+                  onClick={() => setEditDueDate('')}
+                  className="px-2 py-0.5 rounded-full text-[var(--accent-cherry)] hover:bg-[var(--accent-cherry-subtle)] transition-colors cursor-pointer"
                 >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>添加补充</span>
+                  清空
                 </button>
               )}
             </div>
 
-            {/* 已有补充内容列表 */}
-            {editNotes.length > 0 && (
-              <div className="space-y-1.5">
-                {editNotes.map((note, idx) => (
-                  <div
-                    key={idx}
-                    className="flex items-start gap-1.5 bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-lg p-1.5 group/note focus-within:border-amber-500/40"
-                  >
-                    <span className="text-[10px] text-amber-500/80 font-mono select-none pt-0.5 shrink-0">
-                      #{idx + 1}
+            {/* 补充内容 / 备注编辑区 */}
+            <div className="mt-2 pt-2.5 border-t-[0.5px] border-[var(--border-hairline)] space-y-2">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-medium text-[var(--text-sub)] flex items-center gap-1.5">
+                  <MessageSquare className="w-3.5 h-3.5 stroke-[1.65] text-[var(--accent-amber)]" />
+                  <span>补充内容 / 备注</span>
+                  {editNotes.length > 0 && (
+                    <span className="text-[10px] px-1.5 py-[1px] rounded-full bg-[var(--chip-bg)] text-[var(--text-faint)] tabular-nums">
+                      {editNotes.length}
                     </span>
-                    <textarea
-                      rows={1}
-                      value={note}
-                      onChange={(e) => handleUpdateNote(idx, e.target.value)}
-                      placeholder="补充内容..."
-                      className="flex-1 text-xs bg-transparent text-[var(--text-main)] outline-none resize-none leading-relaxed"
-                      style={{ minHeight: '24px' }}
-                    />
+                  )}
+                </span>
+                {!showNewNoteInput && (
+                  <button
+                    type="button"
+                    onClick={() => setShowNewNoteInput(true)}
+                    className="text-xs text-[var(--accent-amber)] hover:opacity-80 font-medium flex items-center gap-1 transition-opacity cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5 stroke-[1.65]" />
+                    <span>添加补充</span>
+                  </button>
+                )}
+              </div>
+
+              {/* 已有补充内容列表 */}
+              {editNotes.length > 0 && (
+                <div className="space-y-1.5">
+                  {editNotes.map((note, idx) => (
+                    <div
+                      key={idx}
+                      className="flex items-start gap-1.5 bg-[var(--bg-input)] border-[0.5px] border-[var(--border-hairline)] rounded-[10px] p-1.5 group/note focus-within:border-[var(--accent-amber)]/40"
+                    >
+                      <span className="text-[10px] text-[var(--accent-amber)] tabular-nums select-none pt-0.5 shrink-0">
+                        #{idx + 1}
+                      </span>
+                      <textarea
+                        rows={1}
+                        value={note}
+                        onChange={(e) => handleUpdateNote(idx, e.target.value)}
+                        placeholder="补充内容..."
+                        className="flex-1 text-xs bg-transparent text-[var(--text-main)] outline-none resize-none leading-relaxed"
+                        style={{ minHeight: '24px' }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteNote(idx)}
+                        className="text-[var(--text-faint)] hover:text-[var(--accent-cherry)] p-1 rounded transition-colors shrink-0 opacity-60 group-hover/note:opacity-100 cursor-pointer"
+                        title="删除此条补充"
+                      >
+                        <Trash2 className="w-3.5 h-3.5 stroke-[1.65]" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* 新增补充内容输入区 */}
+              {showNewNoteInput ? (
+                <div className="flex items-start gap-1.5 bg-[var(--bg-input)] border-[0.5px] border-[var(--accent-amber)]/40 rounded-[10px] p-2">
+                  <textarea
+                    rows={2}
+                    autoFocus
+                    value={newNoteInput}
+                    onChange={(e) => setNewNoteInput(e.target.value)}
+                    placeholder="输入补充内容或备注（按 Ctrl+Enter 或点击添加）..."
+                    className="flex-1 text-xs bg-transparent text-[var(--text-main)] outline-none resize-none leading-relaxed"
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+                        e.preventDefault();
+                        handleAddNewNote();
+                      } else if (e.key === 'Escape') {
+                        setShowNewNoteInput(false);
+                      }
+                    }}
+                  />
+                  <div className="flex flex-col gap-1 shrink-0">
                     <button
                       type="button"
-                      onClick={() => handleDeleteNote(idx)}
-                      className="text-[var(--text-faint)] hover:text-rose-400 p-1 rounded transition-colors shrink-0 opacity-60 group-hover/note:opacity-100"
-                      title="删除此条补充"
+                      onClick={handleAddNewNote}
+                      disabled={!newNoteInput.trim()}
+                      className="px-2.5 py-1 text-xs bg-[var(--accent-amber)] hover:opacity-90 disabled:opacity-40 text-white rounded-full font-medium transition-opacity cursor-pointer"
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
+                      添加
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNewNoteInput('');
+                        setShowNewNoteInput(false);
+                      }}
+                      className="px-2.5 py-0.5 text-[11px] text-[var(--text-faint)] hover:text-[var(--text-main)] cursor-pointer"
+                    >
+                      取消
                     </button>
                   </div>
-                ))}
-              </div>
-            )}
-
-            {/* 新增补充内容输入区 */}
-            {showNewNoteInput ? (
-              <div className="flex items-start gap-1.5 bg-[var(--bg-input)] border border-amber-500/40 rounded-lg p-2">
-                <textarea
-                  rows={2}
-                  autoFocus
-                  value={newNoteInput}
-                  onChange={(e) => setNewNoteInput(e.target.value)}
-                  placeholder="输入补充内容或备注（按 Ctrl+Enter 或点击添加）..."
-                  className="flex-1 text-xs bg-transparent text-[var(--text-main)] outline-none resize-none leading-relaxed"
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
-                      e.preventDefault();
-                      handleAddNewNote();
-                    } else if (e.key === 'Escape') {
-                      setShowNewNoteInput(false);
-                    }
-                  }}
-                />
-                <div className="flex flex-col gap-1 shrink-0">
-                  <button
-                    type="button"
-                    onClick={handleAddNewNote}
-                    disabled={!newNoteInput.trim()}
-                    className="px-2.5 py-1 text-xs bg-amber-500 hover:bg-amber-600 disabled:opacity-40 text-white rounded-md font-medium transition-all"
-                  >
-                    添加
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setNewNoteInput('');
-                      setShowNewNoteInput(false);
-                    }}
-                    className="px-2.5 py-0.5 text-[11px] text-[var(--text-faint)] hover:text-[var(--text-main)]"
-                  >
-                    取消
-                  </button>
                 </div>
-              </div>
-            ) : editNotes.length === 0 ? (
-              <div 
-                onClick={() => setShowNewNoteInput(true)}
-                className="text-xs text-[var(--text-faint)] hover:text-amber-500/90 border border-dashed border-[var(--border-subtle)] hover:border-amber-500/40 rounded-lg py-2 px-3 text-center cursor-pointer transition-colors"
-              >
-                + 点击添加第一条补充内容或备注
-              </div>
-            ) : null}
+              ) : editNotes.length === 0 ? (
+                <div 
+                  onClick={() => setShowNewNoteInput(true)}
+                  className="text-xs text-[var(--text-faint)] hover:text-[var(--accent-amber)] border-[0.5px] border-dashed border-[var(--border-medium)] hover:border-[var(--accent-amber)]/40 rounded-[10px] py-2 px-3 text-center cursor-pointer transition-colors"
+                >
+                  + 点击添加第一条补充内容或备注
+                </div>
+              ) : null}
+            </div>
           </div>
-        </div>
-      )}
+        )}
       </motion.div>
     </motion.div>
   );

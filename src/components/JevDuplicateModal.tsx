@@ -2,6 +2,7 @@ import React from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Plus, X } from 'lucide-react';
 import { TaskItem as ITaskItem, TaskCategory } from '../types';
+import { BACKDROP_VARIANTS, SHEET_VARIANTS } from '../design/motion';
 
 interface JevDuplicateModalProps {
   isOpen: boolean;
@@ -34,39 +35,43 @@ export const JevDuplicateModal: React.FC<JevDuplicateModalProps> = ({
 
   return (
     <AnimatePresence>
-      <div
-        className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-md"
+      <motion.div
+        variants={BACKDROP_VARIANTS}
+        initial="hidden"
+        animate="visible"
+        exit="exit"
+        className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/45 backdrop-blur-md"
         onClick={onClose}
       >
         <motion.div
-          initial={{ opacity: 0, scale: 0.93, y: 10 }}
-          animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.93, y: 10 }}
-          transition={{ type: 'spring', damping: 28, stiffness: 420 }}
-          className="relative w-full max-w-[320px] acrylic-panel rounded-2xl p-4 shadow-2xl border border-[var(--border-subtle)] space-y-3"
+          variants={SHEET_VARIANTS}
+          initial="hidden"
+          animate="visible"
+          exit="exit"
+          className="ios-glass relative w-full max-w-[320px] rounded-[22px] p-5 shadow-[var(--shadow-sheet)] border-[0.5px] border-[var(--border-medium)] space-y-3"
           onClick={(e) => e.stopPropagation()}
         >
           {/* Close button */}
           <button
             type="button"
             onClick={onClose}
-            className="absolute top-3 right-3 text-[var(--text-faint)] hover:text-[var(--text-main)] p-1 rounded-lg transition-colors"
+            className="w-7 h-7 rounded-full bg-[var(--chip-bg)] hover:bg-[var(--chip-hover)] absolute top-3.5 right-3.5 text-[var(--text-sub)] hover:text-[var(--text-main)] flex items-center justify-center transition-colors cursor-pointer"
             title="关闭"
           >
-            <X className="w-3.5 h-3.5" />
+            <X className="w-3.5 h-3.5" strokeWidth={1.65} />
           </button>
 
           {/* Minimal Essential Comparison */}
           <div className="space-y-1.5 pt-0.5">
             <div className="flex items-center gap-1.5 text-[11px] text-[var(--text-faint)]">
-              <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
+              <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent-amber)] animate-pulse" />
               <span>已有相似待办</span>
             </div>
 
-            <div className="p-2.5 rounded-xl bg-[var(--chip-bg)] border border-[var(--chip-border)] text-xs text-[var(--text-main)] font-medium leading-snug break-words">
+            <div className="p-2.5 rounded-xl bg-[var(--bg-card)] border-[0.5px] border-[var(--border-hairline)] shadow-[var(--shadow-card)] text-xs text-[var(--text-main)] font-medium leading-snug break-words">
               {matchedTask.title}
               {matchedTask.dueDate && (
-                <div className="text-[10px] text-[var(--text-sub)] mt-1 font-normal">
+                <div className="text-[10px] text-[var(--text-sub)] mt-1 font-normal tabular-nums">
                   {matchedTask.dueDate}
                 </div>
               )}
@@ -84,7 +89,7 @@ export const JevDuplicateModal: React.FC<JevDuplicateModalProps> = ({
             <button
               type="button"
               onClick={onIgnore}
-              className="flex-1 py-2 px-3 rounded-xl border border-[var(--chip-border)] bg-[var(--chip-bg)] hover:bg-[var(--chip-hover)] text-xs font-medium text-[var(--text-sub)] hover:text-[var(--text-main)] transition-all active:scale-95 text-center"
+              className="flex-1 py-2 px-3 rounded-xl border-[0.5px] border-[var(--border-hairline)] bg-[var(--chip-bg)] hover:bg-[var(--chip-hover)] text-xs font-medium text-[var(--text-sub)] hover:text-[var(--text-main)] transition-all active:scale-95 text-center cursor-pointer"
             >
               忽略
             </button>
@@ -92,9 +97,9 @@ export const JevDuplicateModal: React.FC<JevDuplicateModalProps> = ({
             <button
               type="button"
               onClick={() => onAppendToExisting(matchedTask, newInput, parsedTags, parsedDueDate)}
-              className="flex-1 py-2 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-semibold transition-all shadow-sm active:scale-95 flex items-center justify-center gap-1"
+              className="flex-1 py-2 px-3 rounded-xl bg-[var(--accent-amber)] hover:opacity-90 text-stone-950 text-xs font-semibold transition-all active:scale-95 flex items-center justify-center gap-1 cursor-pointer"
             >
-              <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+              <Plus className="w-3.5 h-3.5" strokeWidth={2} />
               补充
             </button>
           </div>
@@ -105,14 +110,14 @@ export const JevDuplicateModal: React.FC<JevDuplicateModalProps> = ({
               <button
                 type="button"
                 onClick={() => onForceCreateNew(newInput)}
-                className="text-[10px] text-[var(--text-faint)] hover:text-[var(--text-sub)] transition-colors"
+                className="text-[10px] text-[var(--text-faint)] hover:text-[var(--text-sub)] transition-colors cursor-pointer"
               >
                 仍作为新待办创建
               </button>
             </div>
           )}
         </motion.div>
-      </div>
+      </motion.div>
     </AnimatePresence>
   );
 };

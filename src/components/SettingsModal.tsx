@@ -17,7 +17,6 @@ import {
   ChevronRight,
   Activity,
   Sparkles,
-  Palette,
   Cat,
   Plus,
   Upload,
@@ -25,10 +24,12 @@ import {
   Trash2,
   Compass
 } from 'lucide-react';
-import { AppSettings } from '../types';
+import { AppSettings, AiProviderType, GeminiModelId } from '../types';
 import { AuthUser } from '../utils/auth';
 import { playCherryCompletionChime } from './CherryClockModal';
 import { useActiveSkin, companionRegistry } from '../plugins/skins/SkinRegistry';
+import { CherryIcon } from './CherryIcon';
+import { BACKDROP_VARIANTS, SHEET_VARIANTS, SPRING_SNAPPY } from '../design/motion';
 
 type SettingsTab = 'ai' | 'clock' | 'companion' | 'sync';
 
@@ -56,6 +57,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onOpenApiKeyUsage
 }) => {
   const [activeTab, setActiveTab] = useState<SettingsTab>('ai');
+  const [aiProvider, setAiProvider] = useState<AiProviderType>(settings.aiProvider || 'auto');
+  const [geminiApiKey, setGeminiApiKey] = useState(settings.geminiApiKey || '');
+  const [geminiModel, setGeminiModel] = useState<GeminiModelId>(settings.geminiModel || 'gemini-2.5-flash-lite');
+  const [llmBaseUrl, setLlmBaseUrl] = useState(settings.llmBaseUrl || '');
+  const [llmApiKey, setLlmApiKey] = useState(settings.llmApiKey || '');
+  const [llmModel, setLlmModel] = useState(settings.llmModel || '');
+  const [showGeminiKey, setShowGeminiKey] = useState(false);
+  const [showLlmKey, setShowLlmKey] = useState(false);
   const [apiKey, setApiKey] = useState(settings.jevApiKey || '');
   const initialEndpoint = (!settings.jevEndpoint || settings.jevEndpoint.includes('ai-gateway.vercel.sh'))
     ? 'https://api.typesafe.ai/v1/systemone'
@@ -71,12 +80,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [syncMessage, setSyncMessage] = useState<string | null>(null);
 
   // 伴侣主题与风格筛选
-  const [styleFilter, setStyleFilter] = useState<'all' | 'vector' | 'lottie' | 'mecha'>('all');
+  const [styleFilter, setStyleFilter] = useState<'all' | 'pokemon' | 'lottie'>('all');
   const [showCustomImport, setShowCustomImport] = useState(false);
   const [customName, setCustomName] = useState('');
   const [customUrl, setCustomUrl] = useState('');
-  const [customIcon, setCustomIcon] = useState('✨');
-  const [customColor, setCustomColor] = useState('#f97316');
+  const [customIcon, setCustomIcon] = useState('sparkles');
+  const [customColor, setCustomColor] = useState('#64D2FF');
   const [customData, setCustomData] = useState<any>(null);
   const [importStatus, setImportStatus] = useState<string | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
@@ -93,6 +102,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const handleTestConnection = async () => {
     setTestStatus('testing');
     setTestMessage('');
+    const t0 = performance.now();
 
     try {
       const res = await fetch('/api/jev/evaluate', {
@@ -102,12 +112,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         },
         body: JSON.stringify({
           text: '今天下午三点进行紧急线上故障排查评审 #运维',
-          apiKey: apiKey.trim(),
+          provider: aiProvider,
+          geminiApiKey: geminiApiKey.trim() || undefined,
+          geminiModel,
+          llmBaseUrl: llmBaseUrl.trim() || undefined,
+          llmApiKey: llmApiKey.trim() || undefined,
+          llmModel: llmModel.trim() || undefined,
+          apiKey: apiKey.trim() || undefined,
           endpoint: endpoint.trim(),
+          clientNowIso: new Date().toISOString(),
           isTest: true
         })
       });
 
+      const elapsed = Math.round(performance.now() - t0);
       const data = await res.json();
 
       if (!res.ok) {
@@ -116,13 +134,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         return;
       }
 
-      if (data.source && data.source !== 'jev-calibrated-local') {
-        setTestStatus('success');
-        setTestMessage(`通信正常！TypeSafe Jev 模型响应成功: [${data.category}]`);
-      } else {
-        setTestStatus('success');
-        setTestMessage(`智能决策引擎运行正常: [${data.category}]`);
-      }
+      const providerLabel = data.model
+        ? `${data.provider || data.source} (${data.model})`
+        : (data.source || 'AI 引擎');
+      setTestStatus('success');
+      setTestMessage(`通信正常！${providerLabel} 响应成功 (${data.durationMs ?? elapsed}ms): [${data.category}] ${data.cleanTitle || ''} · 标签: ${(data.tags || []).join('/')}`);
     } catch (e: any) {
       setTestStatus('failed');
       setTestMessage(`网络连接异常: ${e.message || '无法连接到服务'}`);
@@ -147,6 +163,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const handleSave = () => {
     onSaveSettings({
       ...settings,
+      aiProvider,
+      geminiApiKey: geminiApiKey.trim(),
+      geminiModel,
+      llmBaseUrl: llmBaseUrl.trim(),
+      llmApiKey: llmApiKey.trim(),
+      llmModel: llmModel.trim(),
       jevApiKey: apiKey.trim(),
       jevEndpoint: endpoint.trim(),
       cherryDurationMinutes: cherryDuration,
@@ -157,124 +179,276 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-md">
+    <AnimatePresence>
       <motion.div
-        initial={{ opacity: 0, scale: 0.96, y: 10 }}
-        animate={{ opacity: 1, scale: 1, y: 0 }}
-        exit={{ opacity: 0, scale: 0.96, y: 10 }}
-        className="acrylic-panel w-full max-w-lg rounded-2xl border border-[var(--border-medium)] shadow-2xl flex flex-col max-h-[88vh] overflow-hidden"
-        style={{
-          backgroundColor: 'var(--bg-drawer)',
-          color: 'var(--text-main)',
-          boxShadow: '0 25px 60px rgba(0,0,0,0.55), inset 0 1px 0 rgba(255,255,255,0.1)'
-        }}
+        variants={BACKDROP_VARIANTS}
+        initial="hidden"
+        animate="visible"
+        exit="exit"
+        onClick={onClose}
+        className="fixed inset-0 z-[150] flex items-center justify-center p-3 sm:p-4 bg-black/45 backdrop-blur-md"
       >
-        {/* Header */}
-        <div className="p-4 border-b border-[var(--border-subtle)] flex items-center justify-between shrink-0 bg-[var(--chip-bg)]/40">
-          <div className="flex items-center gap-2.5">
-            <span className="w-8 h-8 rounded-xl bg-[var(--chip-bg)] text-[var(--text-main)] border border-[var(--chip-border)] flex items-center justify-center shadow-xs">
-              <Cpu className="w-4 h-4 text-emerald-400" />
-            </span>
-            <div>
-              <h3 className="text-sm font-semibold text-[var(--text-main)]">
+        <motion.div
+          variants={SHEET_VARIANTS}
+          initial="hidden"
+          animate="visible"
+          exit="exit"
+          onClick={(e) => e.stopPropagation()}
+          className="ios-glass w-full max-w-lg rounded-[22px] border-[0.5px] border-[var(--border-medium)] shadow-[var(--shadow-sheet)] flex flex-col max-h-[88vh] overflow-hidden text-[var(--text-main)]"
+        >
+          {/* Header */}
+          <div className="h-[52px] px-5 border-b-[0.5px] border-[var(--border-hairline)] flex items-center justify-between shrink-0">
+            <div className="flex items-center gap-2.5">
+              <span className="w-7 h-7 rounded-lg bg-[var(--chip-bg)] text-[var(--text-main)] border-[0.5px] border-[var(--border-hairline)] flex items-center justify-center">
+                <Cpu className="w-4 h-4 text-[var(--accent-emerald)]" strokeWidth={1.65} />
+              </span>
+              <h3 className="text-[16px] leading-[22px] font-semibold tracking-[-0.015em] text-[var(--text-main)]">
                 偏好设置 & 服务配置
               </h3>
-              <p className="text-[11px] text-[var(--text-faint)]">
-                智能引擎、专注时钟与多端数据同步
-              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              className="w-7 h-7 rounded-full bg-[var(--chip-bg)] hover:bg-[var(--chip-hover)] text-[var(--text-sub)] hover:text-[var(--text-main)] flex items-center justify-center transition-colors cursor-pointer"
+              title="关闭"
+            >
+              <X className="w-3.5 h-3.5" strokeWidth={1.65} />
+            </button>
+          </div>
+
+          {/* Tab Segmented Control */}
+          <div className="px-4 py-2.5 border-b-[0.5px] border-[var(--border-hairline)] shrink-0">
+            <div className="p-[3px] rounded-[12px] bg-[var(--chip-bg)] border-[0.5px] border-[var(--border-hairline)] flex items-center relative">
+              {(
+                [
+                  { id: 'ai', label: 'AI 引擎', icon: Cpu, accent: 'var(--accent-emerald)' },
+                  { id: 'clock', label: '番茄时钟', icon: Clock, accent: 'var(--accent-cherry)' },
+                  { id: 'companion', label: '伴侣皮肤', icon: Cat, accent: 'var(--accent-amber)' },
+                  { id: 'sync', label: '云端同步', icon: Database, accent: 'var(--accent-sky)' },
+                ] as const
+              ).map((tab) => {
+                const isActive = activeTab === tab.id;
+                const Icon = tab.icon;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setActiveTab(tab.id)}
+                    className={`relative flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-[9px] text-[12px] leading-[16px] tracking-[-0.01em] transition-colors cursor-pointer ${
+                      isActive
+                        ? 'text-[var(--text-main)] font-semibold'
+                        : 'text-[var(--text-sub)] hover:text-[var(--text-main)] font-medium'
+                    }`}
+                  >
+                    {isActive && (
+                      <motion.div
+                        layoutId="settings-segment-pill"
+                        transition={SPRING_SNAPPY}
+                        className="absolute inset-0 rounded-[9px] bg-[var(--bg-card)] shadow-[var(--shadow-card)] border-[0.5px] border-[var(--border-hairline)]"
+                      />
+                    )}
+                    <Icon
+                      className="w-3.5 h-3.5 relative z-10"
+                      strokeWidth={1.65}
+                      style={{ color: isActive ? tab.accent : 'currentColor' }}
+                    />
+                    <span className="relative z-10">{tab.label}</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1 text-[var(--text-faint)] hover:text-[var(--text-main)] rounded-lg hover:bg-[var(--chip-bg)] transition-colors"
-            title="关闭"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        {/* Tab Segmented Control */}
-        <div className="p-2 border-b border-[var(--border-subtle)] bg-[var(--chip-bg)]/20 shrink-0">
-          <div className="flex items-center p-1 bg-[var(--bg-main)] rounded-xl border border-[var(--border-subtle)] gap-1">
-            <button
-              type="button"
-              onClick={() => setActiveTab('ai')}
-              className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer ${
-                activeTab === 'ai'
-                  ? 'bg-[var(--chip-bg)] text-[var(--text-main)] shadow-sm border border-[var(--border-subtle)]'
-                  : 'text-[var(--text-sub)] hover:text-[var(--text-main)]'
-              }`}
-            >
-              <Cpu className="w-3.5 h-3.5 text-emerald-400" />
-              <span>智能引擎与密钥</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('clock')}
-              className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer ${
-                activeTab === 'clock'
-                  ? 'bg-[var(--chip-bg)] text-[var(--text-main)] shadow-sm border border-[var(--border-subtle)]'
-                  : 'text-[var(--text-sub)] hover:text-[var(--text-main)]'
-              }`}
-            >
-              <Clock className="w-3.5 h-3.5 text-rose-400" />
-              <span>专注时钟</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('companion')}
-              className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer ${
-                activeTab === 'companion'
-                  ? 'bg-[var(--chip-bg)] text-[var(--text-main)] shadow-sm border border-[var(--border-subtle)]'
-                  : 'text-[var(--text-sub)] hover:text-[var(--text-main)]'
-              }`}
-            >
-              <Cat className="w-3.5 h-3.5 text-orange-400" />
-              <span>浮窗伴侣</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('sync')}
-              className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer ${
-                activeTab === 'sync'
-                  ? 'bg-[var(--chip-bg)] text-[var(--text-main)] shadow-sm border border-[var(--border-subtle)]'
-                  : 'text-[var(--text-sub)] hover:text-[var(--text-main)]'
-              }`}
-            >
-              <Database className="w-3.5 h-3.5 text-blue-400" />
-              <span>数据与同步</span>
-            </button>
-          </div>
-        </div>
 
         {/* Tab Body */}
         <div className="flex-1 overflow-y-auto p-4 space-y-4 text-xs">
           {/* TAB 1: 智能引擎与服务密钥 */}
           {activeTab === 'ai' && (
             <div className="space-y-3.5">
-              {/* Info Card */}
-              <div className="p-3 rounded-xl bg-[var(--chip-bg)] border border-[var(--chip-border)] space-y-1.5">
+              {/* Info Card & Engine Selector */}
+              <div className="p-3 rounded-xl bg-[var(--chip-bg)] border border-[var(--chip-border)] space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="font-medium text-[var(--text-main)] flex items-center gap-1.5">
                     <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-                    <span>TypeSafe Jev 大模型智能引擎</span>
+                    <span>结构化智能解析引擎</span>
                   </span>
                   <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 font-mono">
-                    System One 架构
+                    Structured JSON + 确定性排期
                   </span>
                 </div>
                 <p className="text-[11px] text-[var(--text-sub)] leading-relaxed">
-                  通过自然语言解析任务分类、重要程度、动态标签，并在安排时间时结合现有日程智能避开冲突时段。
+                  单次请求同时完成标题清洗、中文时间意图、执行分类与 2 个细粒度标签提取，并结合日程空闲窗口无冲突自动排期。
                 </p>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 pt-1">
+                  {(
+                    [
+                      { id: 'auto', label: '自动优先' },
+                      { id: 'gemini', label: 'Gemini 2.5' },
+                      { id: 'openai-compatible', label: 'OpenAI 兼容' },
+                      { id: 'jev', label: 'TypeSafe Jev' }
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setAiProvider(opt.id)}
+                      className={`py-1.5 px-2 rounded-lg text-[11px] font-medium border transition-colors cursor-pointer ${
+                        aiProvider === opt.id
+                          ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/40'
+                          : 'bg-[var(--bg-input)] text-[var(--text-sub)] border-[var(--border-hairline)] hover:text-[var(--text-main)]'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
               </div>
 
-              {/* Service API Key Input */}
+              {/* Gemini 2.5 Config */}
+              {(aiProvider === 'auto' || aiProvider === 'gemini') && (
+                <div className="p-3 rounded-xl bg-[var(--chip-bg)] border border-[var(--chip-border)] space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[var(--text-main)] font-medium flex items-center gap-1.5">
+                      <Sparkles className="w-3.5 h-3.5 text-sky-400" />
+                      <span>Gemini 2.5 配置</span>
+                    </span>
+                    <div className="flex items-center gap-1">
+                      {(
+                        [
+                          { id: 'gemini-2.5-flash-lite', label: 'Flash-Lite 极速' },
+                          { id: 'gemini-2.5-flash', label: 'Flash 标准' }
+                        ] as const
+                      ).map((m) => (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => setGeminiModel(m.id)}
+                          className={`px-2 py-0.5 rounded text-[10px] font-mono border cursor-pointer transition-colors ${
+                            geminiModel === m.id
+                              ? 'bg-sky-500/15 text-sky-400 border-sky-500/40'
+                              : 'bg-[var(--bg-input)] text-[var(--text-faint)] border-[var(--border-hairline)]'
+                          }`}
+                        >
+                          {m.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="relative">
+                    <input
+                      type={showGeminiKey ? 'text' : 'password'}
+                      value={geminiApiKey}
+                      onChange={(e) => setGeminiApiKey(e.target.value)}
+                      placeholder="留空则使用服务端 GEMINI_API_KEY 环境变量"
+                      className="w-full bg-[var(--bg-input)] border border-[var(--border-medium)] rounded-xl pl-3 pr-9 py-2 text-[var(--text-main)] placeholder:text-[var(--text-faint)] outline-none focus:border-sky-500/50 font-mono text-xs transition-colors"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowGeminiKey(!showGeminiKey)}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--text-faint)] hover:text-[var(--text-main)]"
+                    >
+                      {showGeminiKey ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* OpenAI-Compatible Small Model Reserved Config */}
+              {(aiProvider === 'auto' || aiProvider === 'openai-compatible') && (
+                <div className="p-3 rounded-xl bg-[var(--chip-bg)] border border-[var(--chip-border)] space-y-2">
+                  <div className="flex items-center justify-between flex-wrap gap-1.5">
+                    <span className="text-[var(--text-main)] font-medium flex items-center gap-1.5">
+                      <Cpu className="w-3.5 h-3.5 text-amber-400" />
+                      <span>OpenAI 兼容小模型（预留接入）</span>
+                    </span>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setLlmBaseUrl('https://dashscope.aliyuncs.com/compatible-mode/v1');
+                          setLlmModel('qwen-turbo');
+                        }}
+                        className="px-1.5 py-0.5 rounded bg-[var(--bg-input)] border border-[var(--border-hairline)] text-[10px] text-[var(--text-sub)] hover:text-[var(--text-main)] cursor-pointer"
+                      >
+                        Qwen-Turbo
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setLlmBaseUrl('https://api.deepseek.com/v1');
+                          setLlmModel('deepseek-chat');
+                        }}
+                        className="px-1.5 py-0.5 rounded bg-[var(--bg-input)] border border-[var(--border-hairline)] text-[10px] text-[var(--text-sub)] hover:text-[var(--text-main)] cursor-pointer"
+                      >
+                        DeepSeek
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAiProvider('openai-compatible');
+                          setLlmBaseUrl('https://ark.cn-beijing.volces.com/api/v3');
+                          if (!llmModel || ['qwen-turbo', 'deepseek-chat', 'llama-3.1-8b-instant'].includes(llmModel)) {
+                            setLlmModel('');
+                          }
+                        }}
+                        className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-[10px] text-amber-400 hover:bg-amber-500/25 font-medium cursor-pointer"
+                      >
+                        火山方舟
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setLlmBaseUrl('https://api.groq.com/openai/v1');
+                          setLlmModel('llama-3.1-8b-instant');
+                        }}
+                        className="px-1.5 py-0.5 rounded bg-[var(--bg-input)] border border-[var(--border-hairline)] text-[10px] text-[var(--text-sub)] hover:text-[var(--text-main)] cursor-pointer"
+                      >
+                        Groq
+                      </button>
+                    </div>
+                  </div>
+                  <input
+                    type="text"
+                    value={llmBaseUrl}
+                    onChange={(e) => setLlmBaseUrl(e.target.value)}
+                    placeholder="Base URL（如 https://ark.cn-beijing.volces.com/api/v3）"
+                    className="w-full bg-[var(--bg-input)] border border-[var(--border-medium)] rounded-xl px-3 py-1.5 text-[var(--text-main)] placeholder:text-[var(--text-faint)] outline-none focus:border-amber-500/50 font-mono text-[11px]"
+                  />
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      value={llmModel}
+                      onChange={(e) => setLlmModel(e.target.value)}
+                      placeholder="模型名或接入点 ID（如 ep-... / qwen-turbo）"
+                      className="w-full bg-[var(--bg-input)] border border-[var(--border-medium)] rounded-xl px-3 py-1.5 text-[var(--text-main)] placeholder:text-[var(--text-faint)] outline-none focus:border-amber-500/50 font-mono text-[11px]"
+                    />
+                    <div className="relative">
+                      <input
+                        type={showLlmKey ? 'text' : 'password'}
+                        value={llmApiKey}
+                        onChange={(e) => setLlmApiKey(e.target.value)}
+                        placeholder="API Key（仅存本地）"
+                        className="w-full bg-[var(--bg-input)] border border-[var(--border-medium)] rounded-xl pl-3 pr-8 py-1.5 text-[var(--text-main)] placeholder:text-[var(--text-faint)] outline-none focus:border-amber-500/50 font-mono text-[11px]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowLlmKey(!showLlmKey)}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--text-faint)] hover:text-[var(--text-main)]"
+                      >
+                        {showLlmKey ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* TypeSafe Jev Service API Key Input (shown for auto or jev) */}
+              {(aiProvider === 'auto' || aiProvider === 'jev') && (
+              <>
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
                   <label className="text-[var(--text-main)] font-medium flex items-center gap-1.5">
                     <KeyRound className="w-3.5 h-3.5 text-[var(--text-sub)]" />
-                    <span>自定义 Jev 服务密钥 (API Key)</span>
+                    <span>TypeSafe Jev 密钥 (兼容模式)</span>
                   </label>
                   <span className="text-[10px] text-[var(--text-faint)]">
                     可选配置
@@ -286,7 +460,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     type={showKey ? 'text' : 'password'}
                     value={apiKey}
                     onChange={(e) => setApiKey(e.target.value)}
-                    placeholder="留空即使用内置默认智能服务"
+                    placeholder="留空即使用服务端 JEV_API_KEY"
                     className="w-full bg-[var(--bg-input)] border border-[var(--border-medium)] rounded-xl pl-3 pr-9 py-2 text-[var(--text-main)] placeholder:text-[var(--text-faint)] outline-none focus:border-emerald-500/50 font-mono text-xs transition-colors"
                   />
                   <button
@@ -297,14 +471,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     {showKey ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                   </button>
                 </div>
+              </div>
 
-                <div className="p-2 rounded-lg bg-emerald-500/10 border border-emerald-500/20 flex items-center gap-1.5 text-[11px] text-emerald-400">
-                  <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                  <span>提示：API Key 仅保存在当前设备本地，只在本地生效，不会同步到服务器。</span>
-                </div>
-                <p className="text-[10px] text-[var(--text-faint)]">
-                  * 默认已内置智能服务；输入您的专属 TypeSafe API Key 可享专属资源配额并激活调用审计。
-                </p>
+              {/* Endpoint Address */}
+              <div className="space-y-1.5">
+                <label className="block text-[var(--text-main)] font-medium">
+                  TypeSafe Jev 端点地址 (可选)
+                </label>
+                <input
+                  type="text"
+                  value={endpoint}
+                  onChange={(e) => setEndpoint(e.target.value)}
+                  placeholder="https://api.typesafe.ai/v1/systemone"
+                  className="w-full bg-[var(--bg-input)] border border-[var(--border-medium)] rounded-xl px-3 py-2 text-[var(--text-main)] placeholder:text-[var(--text-faint)] outline-none focus:border-emerald-500/50 font-mono text-xs transition-colors"
+                />
               </div>
 
               {/* API Key Usage & Audit Entry Button */}
@@ -316,7 +496,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     </div>
                     <div>
                       <div className="text-xs font-semibold text-[var(--text-main)] flex items-center gap-1.5">
-                        <span>Jev API 使用量与调用审计</span>
+                        <span>调用量与报文审计</span>
                         <span className="text-[9px] px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-400 font-mono">已配置</span>
                       </div>
                       <p className="text-[10px] text-[var(--text-sub)]">
@@ -335,28 +515,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <ChevronRight className="w-3 h-3" />
                   </button>
                 </div>
-              ) : (
-                <div className="p-2.5 rounded-xl bg-[var(--chip-bg)] border border-[var(--chip-border)] flex items-center justify-between text-[11px] text-[var(--text-sub)]">
-                  <span className="flex items-center gap-1.5">
-                    <KeyRound className="w-3.5 h-3.5 text-[var(--text-faint)] shrink-0" />
-                    <span>输入个人 API Key 后，可在此实时查阅调用量统计与审计流水</span>
-                  </span>
-                </div>
+              ) : null}
+              </>
               )}
-
-              {/* Endpoint Address */}
-              <div className="space-y-1.5">
-                <label className="block text-[var(--text-main)] font-medium">
-                  智能服务端点地址 (可选)
-                </label>
-                <input
-                  type="text"
-                  value={endpoint}
-                  onChange={(e) => setEndpoint(e.target.value)}
-                  placeholder="https://api.typesafe.ai/v1/systemone"
-                  className="w-full bg-[var(--bg-input)] border border-[var(--border-medium)] rounded-xl px-3 py-2 text-[var(--text-main)] placeholder:text-[var(--text-faint)] outline-none focus:border-emerald-500/50 font-mono text-xs transition-colors"
-                />
-              </div>
 
               {/* Fallback Toggle */}
               <div className="flex items-center justify-between p-3 rounded-xl bg-[var(--chip-bg)] border border-[var(--chip-border)]">
@@ -426,7 +587,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <div className="p-3 rounded-xl bg-[var(--chip-bg)] border border-[var(--chip-border)] space-y-1.5">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-main)]">
-                    <span className="text-sm">🍒</span>
+                    <CherryIcon size={15} />
                     <span>樱桃时钟专注偏好</span>
                   </div>
                   <span className="text-[10px] px-1.5 py-0.5 rounded bg-rose-500/10 border border-rose-500/20 text-rose-400 font-medium">
@@ -445,7 +606,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <span className="text-xs text-[var(--text-main)] font-medium flex items-center gap-1">
                       <Clock className="w-3.5 h-3.5 text-rose-400" /> 单次专注时长
                     </span>
-                    <span className="text-xs font-mono font-bold text-rose-400">
+                    <span className="text-xs tabular-nums font-bold text-[var(--accent-cherry)]">
                       {cherryDuration} 分钟
                     </span>
                   </div>
@@ -533,7 +694,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </button>
                 </div>
                 <p className="text-[11px] text-[var(--text-sub)] leading-relaxed">
-                  独立自选常驻界面右侧的动态桌面伴侣。支持由代码高精度驱动的「极简纯矢量」以及支持丰富手绘细节的「开源 Lottie」，全天候伴您专注待办。
+                  独立自选常驻界面右侧的动态桌面伴侣。内置 7 位「2D 宝可梦」平涂矢量伙伴（皮卡丘、初代御三家、伊布、可达鸭、波克比），同时支持导入「开源 Lottie」动效，全天候伴您专注待办。
                 </p>
               </div>
 
@@ -683,7 +844,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                               name: customName.trim(),
                               url: customUrl.trim() || undefined,
                               data: customData || undefined,
-                              icon: customIcon.trim() || '✨',
+                              icon: customIcon.trim() || 'sparkles',
                               accentColor: customColor,
                               author: '用户自定义'
                             }, true);
@@ -708,13 +869,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </AnimatePresence>
 
               {/* 风格标签筛选栏 */}
-              <div className="flex items-center gap-1.5 p-1 bg-[var(--chip-bg)]/40 rounded-xl border border-[var(--border-subtle)] overflow-x-auto">
+              <div className="flex items-center gap-1.5 p-1 bg-[var(--chip-bg)]/40 rounded-xl border-[0.5px] border-[var(--border-hairline)] overflow-x-auto">
                 <button
                   type="button"
                   onClick={() => setStyleFilter('all')}
-                  className={`px-3 py-1 rounded-lg text-xs font-medium transition-all whitespace-nowrap cursor-pointer ${
+                  className={`px-3 py-1 rounded-lg text-xs font-medium transition-all whitespace-nowrap cursor-pointer tabular-nums ${
                     styleFilter === 'all'
-                      ? 'bg-[var(--chip-bg)] text-[var(--text-main)] shadow-xs border border-[var(--border-subtle)]'
+                      ? 'bg-[var(--bg-card)] text-[var(--text-main)] shadow-[var(--shadow-card)] border-[0.5px] border-[var(--border-hairline)]'
                       : 'text-[var(--text-sub)] hover:text-[var(--text-main)]'
                   }`}
                 >
@@ -722,48 +883,33 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setStyleFilter('vector')}
-                  className={`px-3 py-1 rounded-lg text-xs font-medium transition-all whitespace-nowrap cursor-pointer flex items-center gap-1 ${
-                    styleFilter === 'vector'
-                      ? 'bg-[var(--chip-bg)] text-orange-500 dark:text-orange-400 shadow-xs border border-orange-500/30'
+                  onClick={() => setStyleFilter('pokemon')}
+                  className={`px-3 py-1 rounded-lg text-xs font-medium transition-all whitespace-nowrap cursor-pointer flex items-center gap-1 tabular-nums ${
+                    styleFilter === 'pokemon'
+                      ? 'bg-[var(--bg-card)] text-[var(--accent-amber)] shadow-[var(--shadow-card)] border-[0.5px] border-[var(--accent-amber)]/30'
                       : 'text-[var(--text-sub)] hover:text-[var(--text-main)]'
                   }`}
                 >
-                  <span>🌟 极简纯矢量</span>
-                  <span className="text-[10px] opacity-75 font-mono">
-                    ({allSkins.filter(s => s.styleTag === 'vector').length})
+                  <span>2D 宝可梦</span>
+                  <span className="text-[10px] opacity-75">
+                    ({allSkins.filter(s => s.styleTag === 'pokemon').length})
                   </span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setStyleFilter('lottie')}
-                  className={`px-3 py-1 rounded-lg text-xs font-medium transition-all whitespace-nowrap cursor-pointer flex items-center gap-1 ${
+                  className={`px-3 py-1 rounded-lg text-xs font-medium transition-all whitespace-nowrap cursor-pointer flex items-center gap-1 tabular-nums ${
                     styleFilter === 'lottie'
-                      ? 'bg-[var(--chip-bg)] text-sky-500 dark:text-sky-400 shadow-xs border border-sky-500/30'
+                      ? 'bg-[var(--bg-card)] text-[var(--accent-sky)] shadow-[var(--shadow-card)] border-[0.5px] border-[var(--accent-sky)]/30'
                       : 'text-[var(--text-sub)] hover:text-[var(--text-main)]'
                   }`}
                 >
-                  <span>✨ 精选 Lottie</span>
-                  <span className="text-[10px] opacity-75 font-mono">
+                  <Sparkles className="w-3 h-3" strokeWidth={1.65} />
+                  <span>Lottie</span>
+                  <span className="text-[10px] opacity-75">
                     ({allSkins.filter(s => s.styleTag === 'lottie').length})
                   </span>
                 </button>
-                {allSkins.some(s => s.styleTag === 'mecha') && (
-                  <button
-                    type="button"
-                    onClick={() => setStyleFilter('mecha')}
-                    className={`px-3 py-1 rounded-lg text-xs font-medium transition-all whitespace-nowrap cursor-pointer flex items-center gap-1 ${
-                      styleFilter === 'mecha'
-                        ? 'bg-[var(--chip-bg)] text-cyan-500 dark:text-cyan-400 shadow-xs border border-cyan-500/30'
-                        : 'text-[var(--text-sub)] hover:text-[var(--text-main)]'
-                    }`}
-                  >
-                    <span>⚡ 赛博未来</span>
-                    <span className="text-[10px] opacity-75 font-mono">
-                      ({allSkins.filter(s => s.styleTag === 'mecha').length})
-                    </span>
-                  </button>
-                )}
               </div>
 
               {/* 伴侣主题卡片列表 */}
@@ -772,30 +918,45 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   .filter(theme => styleFilter === 'all' || theme.styleTag === styleFilter)
                   .map((theme) => {
                     const isSelected = activeSkinId === theme.id;
-                    const accentColor = theme.accentColor || '#f97316';
+                    const accentColor = theme.accentColor || 'var(--accent-cherry)';
                     const isCustom = theme.id.startsWith('custom-');
+                    const IconPreview = theme.IconPreview;
 
                     return (
                       <div
                         key={theme.id}
+                        role="button"
+                        tabIndex={0}
                         onClick={() => setSkin(theme.id)}
-                        className={`p-3 rounded-xl border transition-all cursor-pointer flex items-start gap-3 relative overflow-hidden select-none ${
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            setSkin(theme.id);
+                          }
+                        }}
+                        className={`p-3 rounded-[14px] border-[0.5px] transition-all cursor-pointer flex items-start gap-3 relative overflow-hidden select-none ${
                           isSelected
-                            ? 'bg-[var(--chip-bg)] shadow-md'
-                            : 'bg-[var(--chip-bg)]/60 border-[var(--border-subtle)] hover:border-[var(--border-medium)] opacity-85 hover:opacity-100'
+                            ? 'bg-[var(--bg-card)] shadow-[var(--shadow-card)]'
+                            : 'bg-[var(--bg-card)]/60 border-[var(--border-hairline)] hover:border-[var(--border-hover)] opacity-85 hover:opacity-100'
                         }`}
                         style={{
                           borderColor: isSelected ? accentColor : undefined,
-                          boxShadow: isSelected ? `0 0 16px ${accentColor}25, inset 0 0 1px ${accentColor}` : undefined
+                          boxShadow: isSelected ? `0 0 16px ${accentColor}20` : undefined
                         }}
                       >
                         <div 
-                          className="text-2xl p-2.5 rounded-xl bg-[var(--bg-main)] border border-[var(--border-subtle)] shrink-0 flex items-center justify-center select-none"
+                          className="w-11 h-11 rounded-xl bg-[var(--chip-bg)] border-[0.5px] border-[var(--border-hairline)] shrink-0 flex items-center justify-center select-none text-[var(--text-main)]"
                           style={{
-                            boxShadow: isSelected ? `0 2px 8px ${accentColor}25` : undefined
+                            boxShadow: isSelected ? `0 2px 8px ${accentColor}20` : undefined
                           }}
                         >
-                          {theme.icon}
+                          {IconPreview ? (
+                            <IconPreview size={36} className="w-9 h-9" />
+                          ) : theme.icon === 'sparkles' ? (
+                            <Sparkles className="w-5 h-5" strokeWidth={1.65} style={{ color: accentColor }} />
+                          ) : (
+                            <Cat className="w-5 h-5" strokeWidth={1.65} style={{ color: accentColor }} />
+                          )}
                         </div>
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center justify-between">
@@ -924,23 +1085,24 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="p-3 bg-[var(--chip-bg)]/30 border-t border-[var(--border-subtle)] flex items-center justify-end gap-2 shrink-0">
+        <div className="px-5 py-3 border-t-[0.5px] border-[var(--border-hairline)] flex items-center justify-end gap-2 shrink-0">
           <button
             type="button"
             onClick={onClose}
-            className="px-3.5 py-1.5 text-xs text-[var(--text-sub)] hover:text-[var(--text-main)] rounded-lg transition-colors cursor-pointer"
+            className="px-3.5 py-1.5 text-xs text-[var(--text-sub)] hover:text-[var(--text-main)] rounded-xl transition-colors cursor-pointer"
           >
             取消
           </button>
           <button
             type="button"
             onClick={handleSave}
-            className="px-4 py-1.5 text-xs font-semibold bg-[var(--accent-bg)] text-[var(--accent-fg)] hover:opacity-90 rounded-lg transition-all shadow-sm cursor-pointer"
+            className="px-4 py-1.5 text-xs font-semibold bg-[var(--accent-bg)] text-[var(--accent-fg)] hover:opacity-90 rounded-xl transition-all cursor-pointer"
           >
             保存配置
           </button>
         </div>
       </motion.div>
-    </div>
+    </motion.div>
+    </AnimatePresence>
   );
 };

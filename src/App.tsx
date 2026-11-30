@@ -12,18 +12,19 @@ import {
   Compass,
   Layers,
   ChevronDown,
-  CheckCircle2,
   User,
-  Palette,
-  Check,
   LogOut,
   LogIn,
-  ScrollText,
   ChevronRight,
   Calendar,
-  ListTodo
+  ListTodo,
+  Moon,
+  Sun,
+  Sunrise,
+  Cloud,
+  X
 } from 'lucide-react';
-import { TaskItem, TaskCategory, ActiveView, AppSettings, AppTheme } from './types';
+import { TaskItem, TaskCategory, ActiveView } from './types';
 import { TaskSnapshot } from './types/operationLog';
 import { recordOperation, taskToSnapshot, fetchOperationLogsFromCloud, saveOperationLogs } from './utils/operationLog';
 import { 
@@ -51,6 +52,14 @@ import {
 import { TaskSection } from './components/TaskSection';
 import { FloatingInputBar } from './components/FloatingInputBar';
 import { FloatingProgressWidget } from './components/FloatingProgressWidget';
+import {
+  PokemonSkillAttackOverlay,
+  SkillAttackPayload,
+  METRONOME_CANDIDATES,
+  MetronomeRolledSkill,
+} from './components/PokemonSkillAttackOverlay';
+import { useActiveSkin } from './plugins/skins/SkinRegistry';
+import { CompanionActionPreset } from './plugins/skins/types';
 import { JevOrganizeConfirmModal, OrganizeOptions } from './components/JevOrganizeConfirmModal';
 import { OperationLogModal } from './components/OperationLogModal';
 import { JevApiKeyUsageModal } from './components/JevApiKeyUsageModal';
@@ -67,10 +76,11 @@ import { getOnboardingTasks } from './data/onboardingTasks';
 import { CalendarReportsView } from './components/CalendarReportsView';
 import { CherryClockModal } from './components/CherryClockModal';
 import { CherrySubtask } from './types';
-import { useAppSettings, THEMES } from './hooks/useAppSettings';
+import { useAppSettings, THEMES, ThemeIconKey } from './hooks/useAppSettings';
 import { useAuthSession } from './hooks/useAuthSession';
 import { useCherryFocus } from './hooks/useCherryFocus';
 import { playCherryChompSound, playCherryCompletionChime } from './utils/cherryAudio';
+import { SPRING_SNAPPY, SHEET_VARIANTS } from './design/motion';
 
 const STORAGE_KEY_GUEST_TASKS_OLD = 'jev_minimal_todo_guest_tasks_v1';
 const STORAGE_KEY_GUEST_TASKS = 'jev_minimal_todo_guest_tasks_v2';
@@ -213,7 +223,7 @@ export default function App() {
     const newSubtask: CherrySubtask = {
       id: `cherry_${now}_${Math.random().toString(36).substr(2, 6)}`,
       taskId,
-      title: `🍒 专注完成 (${durationMinutes}m)`,
+      title: `专注完成 (${durationMinutes}m)`,
       durationMinutes,
       completedAt: now,
       autoCompleted: true
@@ -326,6 +336,12 @@ export default function App() {
     setIsEvolvingTasks(true);
     try {
       const { updatedTasks, evolvedCount } = await batchEvolveTasksWithJev(targets, {
+        provider: settings.aiProvider,
+        geminiApiKey: settings.geminiApiKey,
+        geminiModel: settings.geminiModel,
+        llmBaseUrl: settings.llmBaseUrl,
+        llmApiKey: settings.llmApiKey,
+        llmModel: settings.llmModel,
         apiKey: settings.jevApiKey,
         endpoint: settings.jevEndpoint,
         allowFallback: settings.allowFallback ?? false
@@ -358,7 +374,7 @@ export default function App() {
         );
 
         showToast(
-          `🌅 Jev 日程演进：已将 ${evolvedCount} 项到期待办智能流转至「即刻完成」`,
+          `Jev 日程演进：已将 ${evolvedCount} 项到期待办智能流转至「即刻完成」`,
           '查看即刻',
           () => setActiveView('即刻完成'),
           5000
@@ -399,7 +415,7 @@ export default function App() {
     }
   }, [tasks, handleExecuteJevEvolution]);
 
-  // Add Task with Jev Decision
+  // Add Task with 0ms Optimistic UI + Async AI Enrichment
   const handleAddTask = async (rawInput: string, precomputedDecision?: JevDecision) => {
     if (!rawInput.trim()) return;
 
@@ -411,23 +427,121 @@ export default function App() {
       return;
     }
 
-    setIsProcessing(true);
+    // 2. Fast local Duplicate Detection against existing tasks
+    const dupCheck = detectDuplicateWithJev(rawInput, tasks);
+    if (dupCheck.isDuplicate && dupCheck.matchedTask) {
+      if (precomputedDecision) {
+        setDuplicateData({
+          newInput: rawInput,
+          matchedTask: dupCheck.matchedTask,
+          similarity: dupCheck.similarity,
+          reason: dupCheck.reason,
+          parsedCategory: precomputedDecision.category,
+          parsedDueDate: precomputedDecision.dueDate,
+          parsedTags: precomputedDecision.tags
+        });
+      } else {
+        setDuplicateData({
+          newInput: rawInput,
+          matchedTask: dupCheck.matchedTask,
+          similarity: dupCheck.similarity,
+          reason: dupCheck.reason
+        });
+      }
+      setIsDuplicateModalOpen(true);
+      return;
+    }
+
+    const existingSchedule = tasks
+      .filter(t => !t.completed && (t.category === '即刻完成' || t.dueDate?.includes('今天') || t.dueTimestamp))
+      .map(t => ({
+        id: t.id,
+        title: t.title,
+        dueDate: t.dueDate,
+        dueDateIso: t.dueDateIso,
+        dueTimestamp: t.dueTimestamp,
+        durationMinutes: 45
+      }));
+
+    // Fast Path: preview already computed decision -> 0ms final creation
+    if (precomputedDecision) {
+      const taskTitle = (precomputedDecision.cleanTitle && precomputedDecision.cleanTitle.trim().length > 0)
+        ? precomputedDecision.cleanTitle.trim()
+        : rawInput.replace(/#([\u4e00-\u9fa5\w-]+)/g, '').trim();
+
+      const newTask: TaskItem = {
+        id: `task-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
+        title: taskTitle,
+        rawInput,
+        category: precomputedDecision.category,
+        urgencyScore: precomputedDecision.urgencyScore,
+        tags: precomputedDecision.tags,
+        dueDate: precomputedDecision.dueDate,
+        dueDateIso: precomputedDecision.dueDateIso,
+        dueTimestamp: precomputedDecision.dueTimestamp,
+        completed: false,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+        jevConfidence: precomputedDecision.confidence
+      };
+
+      setTasks(prev => [newTask, ...prev]);
+      if (activeView !== '全部事项' && activeView !== newTask.category) {
+        setActiveView(newTask.category);
+      }
+      setFilterTag(null);
+      setSearchQuery('');
+
+      if (cloudStatus.isConfigured && currentUser) {
+        syncTaskToCloud(newTask);
+      }
+      recordOperation('task_create', '创建待办', `添加了待办：「${newTask.title}」`, [
+        taskToSnapshot(newTask, '新建待办')
+      ]);
+      return;
+    }
+
+    // Optimistic Path: render card immediately (<10ms) without locking input bar, then patch silently
+    const explicitTags: string[] = [];
+    const tagRegex = /#([\u4e00-\u9fa5\w-]+)/g;
+    let m: RegExpExecArray | null;
+    while ((m = tagRegex.exec(rawInput)) !== null) {
+      if (!explicitTags.includes(m[1])) explicitTags.push(m[1]);
+    }
+    const provisionalTitle = rawInput.replace(/#([\u4e00-\u9fa5\w-]+)/g, '').trim() || '待办事项';
+    const taskId = `task-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`;
+    const nowTs = Date.now();
+
+    const optimisticTask: TaskItem = {
+      id: taskId,
+      title: provisionalTitle,
+      rawInput,
+      category: '即刻完成',
+      urgencyScore: 0.65,
+      tags: explicitTags.length > 0 ? explicitTags : ['整理中'],
+      completed: false,
+      createdAt: nowTs,
+      updatedAt: nowTs,
+      isEnriching: true
+    };
+
+    setTasks(prev => [optimisticTask, ...prev]);
+    if (activeView !== '全部事项' && activeView !== optimisticTask.category) {
+      setActiveView(optimisticTask.category);
+    }
+    setFilterTag(null);
+    setSearchQuery('');
 
     try {
-      const existingSchedule = tasks
-        .filter(t => !t.completed && (t.category === '即刻完成' || t.dueDate?.includes('今天') || t.dueTimestamp))
-        .map(t => ({
-          id: t.id,
-          title: t.title,
-          dueDate: t.dueDate,
-          dueDateIso: t.dueDateIso,
-          dueTimestamp: t.dueTimestamp,
-          durationMinutes: 45
-        }));
-
       let decision: JevDecision;
       try {
-        decision = precomputedDecision || await evaluateWithJev(rawInput, {
+        decision = await evaluateWithJev(rawInput, {
+          provider: settings.aiProvider,
+          geminiApiKey: settings.geminiApiKey,
+          geminiModel: settings.geminiModel,
+          llmBaseUrl: settings.llmBaseUrl,
+          llmApiKey: settings.llmApiKey,
+          llmModel: settings.llmModel,
           apiKey: settings.jevApiKey,
           endpoint: settings.jevEndpoint,
           allowFallback: settings.allowFallback ?? false,
@@ -435,9 +549,15 @@ export default function App() {
           userTags: allTags,
           existingSchedule
         });
-      } catch (jevErr) {
-        console.warn('Jev online evaluation failed, falling back to local heuristic:', jevErr);
+      } catch (aiErr) {
+        console.warn('AI online evaluation failed, falling back to local heuristic:', aiErr);
         decision = await evaluateWithJev(rawInput, {
+          provider: settings.aiProvider,
+          geminiApiKey: settings.geminiApiKey,
+          geminiModel: settings.geminiModel,
+          llmBaseUrl: settings.llmBaseUrl,
+          llmApiKey: settings.llmApiKey,
+          llmModel: settings.llmModel,
           apiKey: settings.jevApiKey,
           endpoint: settings.jevEndpoint,
           allowFallback: true,
@@ -448,85 +568,61 @@ export default function App() {
         showToast('已采用本地智能规则为您录入待办');
       }
 
-      // 2. Jev Duplicate Detection against existing tasks
-      const dupCheck = detectDuplicateWithJev(rawInput, tasks);
-      if (dupCheck.isDuplicate && dupCheck.matchedTask) {
-        setDuplicateData({
-          newInput: rawInput,
-          matchedTask: dupCheck.matchedTask,
-          similarity: dupCheck.similarity,
-          reason: dupCheck.reason,
-          parsedCategory: decision.category,
-          parsedDueDate: decision.dueDate,
-          parsedTags: decision.tags
-        });
-        setIsDuplicateModalOpen(true);
-        setIsProcessing(false);
-        return;
-      }
-
-      const taskTitle = (decision.cleanTitle && decision.cleanTitle.trim().length > 0)
+      const finalTitle = (decision.cleanTitle && decision.cleanTitle.trim().length > 0)
         ? decision.cleanTitle.trim()
-        : rawInput.replace(/#([\u4e00-\u9fa5\w-]+)/g, '').trim();
+        : provisionalTitle;
 
-      const newTask: TaskItem = {
-        id: `task-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
-        title: taskTitle,
-        rawInput,
-        category: decision.category,
-        urgencyScore: decision.urgencyScore,
-        tags: decision.tags,
-        dueDate: decision.dueDate,
-        dueDateIso: decision.dueDateIso,
-        dueTimestamp: decision.dueTimestamp,
-        completed: false,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-        jevConfidence: decision.confidence
-      };
+      let patchedTask: TaskItem | null = null;
+      setTasks(prev =>
+        prev.map(t => {
+          if (t.id !== taskId) return t;
+          patchedTask = {
+            ...t,
+            title: finalTitle,
+            category: decision.category,
+            urgencyScore: decision.urgencyScore,
+            tags: decision.tags,
+            dueDate: decision.dueDate,
+            dueDateIso: decision.dueDateIso,
+            dueTimestamp: decision.dueTimestamp,
+            jevConfidence: decision.confidence,
+            isEnriching: false,
+            updatedAt: Date.now()
+          };
+          return patchedTask;
+        })
+      );
 
-      setTasks(prev => [newTask, ...prev]);
-
-      // Automatically switch to view of newly created task for instant feedback
-      if (activeView !== '全部事项' && activeView !== newTask.category) {
-        setActiveView(newTask.category);
+      if (patchedTask) {
+        if (activeView !== '全部事项' && activeView !== (patchedTask as TaskItem).category) {
+          setActiveView((patchedTask as TaskItem).category);
+        }
+        if (cloudStatus.isConfigured && currentUser) {
+          syncTaskToCloud(patchedTask);
+        }
+        recordOperation('task_create', '创建待办', `添加了待办：「${(patchedTask as TaskItem).title}」`, [
+          taskToSnapshot(patchedTask, '新建待办')
+        ]);
       }
-      setFilterTag(null);
-      setSearchQuery('');
-
-      if (cloudStatus.isConfigured && currentUser) {
-        syncTaskToCloud(newTask);
-      }
-
-      // Log creation
-      recordOperation('task_create', '创建待办', `添加了待办：「${newTask.title}」`, [
-        taskToSnapshot(newTask, '新建待办')
-      ]);
     } catch (err) {
-      console.error('Failed to add task with Jev:', err);
-      // Emergency fallback: guarantee user input is NEVER lost
-      const fallbackTitle = rawInput.replace(/#([\u4e00-\u9fa5\w-]+)/g, '').trim() || '待办事项';
-      const emergencyTask: TaskItem = {
-        id: `task-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
-        title: fallbackTitle,
-        rawInput,
-        category: '即刻完成',
-        urgencyScore: 0.5,
-        tags: ['常规待办'],
-        completed: false,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-        jevConfidence: 0.5
-      };
-      setTasks(prev => [emergencyTask, ...prev]);
-      if (activeView !== '全部事项' && activeView !== emergencyTask.category) {
-        setActiveView(emergencyTask.category);
+      console.error('Failed to enrich optimistic task:', err);
+      let finalizedTask: TaskItem | null = null;
+      setTasks(prev =>
+        prev.map(t => {
+          if (t.id !== taskId) return t;
+          finalizedTask = {
+            ...t,
+            tags: explicitTags.length > 0 ? explicitTags : ['常规待办'],
+            isEnriching: false,
+            jevConfidence: 0.5,
+            updatedAt: Date.now()
+          };
+          return finalizedTask;
+        })
+      );
+      if (finalizedTask && cloudStatus.isConfigured && currentUser) {
+        syncTaskToCloud(finalizedTask);
       }
-      setFilterTag(null);
-      setSearchQuery('');
-      showToast(`已录入待办：「${fallbackTitle}」`);
-    } finally {
-      setIsProcessing(false);
     }
   };
 
@@ -614,6 +710,12 @@ export default function App() {
       let decision: JevDecision;
       try {
         decision = await evaluateWithJev(rawInput, {
+          provider: settings.aiProvider,
+          geminiApiKey: settings.geminiApiKey,
+          geminiModel: settings.geminiModel,
+          llmBaseUrl: settings.llmBaseUrl,
+          llmApiKey: settings.llmApiKey,
+          llmModel: settings.llmModel,
           apiKey: settings.jevApiKey,
           endpoint: settings.jevEndpoint,
           allowFallback: settings.allowFallback ?? false,
@@ -622,8 +724,14 @@ export default function App() {
           existingSchedule
         });
       } catch (jevErr) {
-        console.warn('Jev online evaluation failed, falling back to local heuristic:', jevErr);
+        console.warn('AI online evaluation failed, falling back to local heuristic:', jevErr);
         decision = await evaluateWithJev(rawInput, {
+          provider: settings.aiProvider,
+          geminiApiKey: settings.geminiApiKey,
+          geminiModel: settings.geminiModel,
+          llmBaseUrl: settings.llmBaseUrl,
+          llmApiKey: settings.llmApiKey,
+          llmModel: settings.llmModel,
           apiKey: settings.jevApiKey,
           endpoint: settings.jevEndpoint,
           allowFallback: true,
@@ -904,8 +1012,25 @@ export default function App() {
     }
   };
 
-  // Execute Jev Auto-Organize after secondary confirmation
-  const handleExecuteAutoOrganize = async (options: OrganizeOptions) => {
+  const { activeSkin } = useActiveSkin();
+  const [externalCompanionAction, setExternalCompanionAction] = useState<{ preset: CompanionActionPreset; seq: number } | null>(null);
+  const [skillAttackPayload, setSkillAttackPayload] = useState<SkillAttackPayload | null>(null);
+  const [isTaskListHit, setIsTaskListHit] = useState(false);
+  const isSkillAttackRunningRef = useRef(false);
+  const lastMetronomeDexRef = useRef<number | null>(null);
+  const rollMetronomeTarget = (): MetronomeRolledSkill => {
+    const pool = METRONOME_CANDIDATES.filter((c) => c.dexId !== lastMetronomeDexRef.current);
+    const chosen = pool[Math.floor(Math.random() * pool.length)] || METRONOME_CANDIDATES[0];
+    lastMetronomeDexRef.current = chosen.dexId;
+    return chosen;
+  };
+  const tasksRef = useRef<TaskItem[]>(tasks);
+  useEffect(() => {
+    tasksRef.current = tasks;
+  }, [tasks]);
+
+  // Execute Jev Auto-Organize (immediately or on skill impact)
+  const applyAutoOrganize = async (options: OrganizeOptions, skillLabel?: string) => {
     // If only roll-forward was selected (dedicated action)
     if (options.rollForwardDueTasks && !options.reorderTasks && !options.deferOverdue && !options.archiveStale) {
       await handleExecuteJevEvolution();
@@ -926,7 +1051,7 @@ export default function App() {
     const tomorrowIso = `${tomorrow.getFullYear()}-${pad(tomorrow.getMonth() + 1)}-${pad(tomorrow.getDate())}T18:00:00`;
 
     const affectedSnapshots: TaskSnapshot[] = [];
-    let current = [...tasks];
+    let current = [...tasksRef.current];
 
     // 1. Defer overdue tasks if selected
     if (options.deferOverdue) {
@@ -1013,7 +1138,9 @@ export default function App() {
 
     // Show lightweight Toast with inline button to view task list (Requirement 3)
     showToast(
-      `✨ Cherry 智能整理完成：已优化 ${affectedSnapshots.length} 项待办`,
+      skillLabel
+        ? `${skillLabel}整理完成：已优化 ${affectedSnapshots.length} 项待办`
+        : `Cherry 智能整理完成：已优化 ${affectedSnapshots.length} 项待办`,
       '查看任务清单',
       () => {
         setSnapshotModalData({
@@ -1026,6 +1153,108 @@ export default function App() {
       },
       5000
     );
+  };
+
+  const collectSkillAttackGeometry = () => {
+    const ballEl = document.getElementById('floating-companion-ball');
+    const stageEl = document.getElementById('cherry-task-list-stage');
+    const ballRect = ballEl?.getBoundingClientRect();
+    const stageRect = stageEl?.getBoundingClientRect();
+
+    const origin = ballRect
+      ? { x: ballRect.left + ballRect.width / 2, y: ballRect.top + ballRect.height / 2 }
+      : { x: window.innerWidth - 64, y: window.innerHeight / 2 };
+
+    const target = stageRect
+      ? { x: stageRect.left, y: stageRect.top, width: stageRect.width, height: stageRect.height }
+      : {
+          x: Math.max(16, window.innerWidth / 2 - 260),
+          y: 120,
+          width: Math.min(520, window.innerWidth - 32),
+          height: 420,
+        };
+
+    const cardRects = Array.from(document.querySelectorAll('[data-task-card="true"]'))
+      .map((el) => el.getBoundingClientRect())
+      .filter((r) => r.width > 0 && r.height > 0)
+      .slice(0, 6)
+      .map((r) => ({ x: r.left, y: r.top, width: r.width, height: r.height }));
+
+    return { origin, target, cardRects };
+  };
+
+  const triggerSkillShowcase = () => {
+    if (isSkillAttackRunningRef.current || !activeSkin.dexId || !activeSkin.skillName) return;
+    isSkillAttackRunningRef.current = true;
+    const { origin, target, cardRects } = collectSkillAttackGeometry();
+    const seq = Date.now();
+    const isMetronome = activeSkin.dexId === 175;
+    const metronomeTarget = isMetronome ? rollMetronomeTarget() : undefined;
+    setExternalCompanionAction({ preset: 'skill', seq });
+    setSkillAttackPayload({
+      id: seq,
+      dexId: activeSkin.dexId,
+      petName: activeSkin.name,
+      skillName: activeSkin.skillName,
+      accentColor: activeSkin.accentColor || '#EAB308',
+      origin,
+      target,
+      cardRects,
+      metronomeTarget,
+    });
+    setTimeout(() => {
+      setIsTaskListHit(true);
+      setTimeout(() => setIsTaskListHit(false), 380);
+    }, isMetronome ? 700 : 360);
+    setTimeout(() => {
+      setSkillAttackPayload(null);
+      isSkillAttackRunningRef.current = false;
+    }, isMetronome ? 1900 : 1500);
+  };
+
+  const handleExecuteAutoOrganize = async (options: OrganizeOptions) => {
+    if (isSkillAttackRunningRef.current) return;
+
+    if (activeSkin.dexId && activeSkin.skillName) {
+      isSkillAttackRunningRef.current = true;
+      const { origin, target, cardRects } = collectSkillAttackGeometry();
+
+      const seq = Date.now();
+      const isMetronome = activeSkin.dexId === 175;
+      const metronomeTarget = isMetronome ? rollMetronomeTarget() : undefined;
+      setExternalCompanionAction({ preset: 'skill', seq });
+      setSkillAttackPayload({
+        id: seq,
+        dexId: activeSkin.dexId,
+        petName: activeSkin.name,
+        skillName: activeSkin.skillName,
+        accentColor: activeSkin.accentColor || '#EAB308',
+        origin,
+        target,
+        cardRects,
+        metronomeTarget,
+      });
+
+      const label = metronomeTarget
+        ? `${activeSkin.name}施放「${activeSkin.skillName} → ${metronomeTarget.skillName}」`
+        : `${activeSkin.name}施放「${activeSkin.skillName}」`;
+      setTimeout(() => {
+        setIsTaskListHit(true);
+        setTimeout(() => setIsTaskListHit(false), 380);
+      }, isMetronome ? 780 : 520);
+
+      setTimeout(() => {
+        void applyAutoOrganize(options, label);
+      }, isMetronome ? 920 : 680);
+
+      setTimeout(() => {
+        setSkillAttackPayload(null);
+        isSkillAttackRunningRef.current = false;
+      }, isMetronome ? 1900 : 1500);
+      return;
+    }
+
+    await applyAutoOrganize(options);
   };
 
   // Reset to initial onboarding guide tasks
@@ -1045,7 +1274,7 @@ export default function App() {
     const currentIndex = THEMES.findIndex(t => t.id === settings.theme);
     const nextTheme = THEMES[(currentIndex + 1) % THEMES.length];
     handleSaveSettings({ ...settings, theme: nextTheme.id });
-    showToast(`${nextTheme.icon} ${nextTheme.label}`, undefined, undefined, 1400);
+    showToast(`已切换至${nextTheme.label}主题`, undefined, undefined, 1400);
   };
 
   // Manual trigger cloud sync
@@ -1137,7 +1366,7 @@ export default function App() {
       return updated;
     });
 
-    showToast(`已批量完成 ${count} 项待办！浮窗伴侣大饱口福 🍒`);
+    showToast(`已批量完成 ${count} 项待办，浮窗伴侣已接收投喂`);
     setSelectedTaskIds(new Set());
     setIsBatchMode(false);
   }, [selectedTaskIds, tasks, cloudStatus.isConfigured, currentUser, showToast]);
@@ -1179,7 +1408,7 @@ export default function App() {
       return updated;
     });
 
-    showToast(`已批量将 ${count} 项待办顺延至明日 📅`);
+    showToast(`已批量将 ${count} 项待办顺延至明日`);
     setSelectedTaskIds(new Set());
     setIsBatchMode(false);
   }, [selectedTaskIds, tasks, cloudStatus.isConfigured, currentUser, showToast]);
@@ -1204,7 +1433,7 @@ export default function App() {
       return remaining;
     });
 
-    showToast(`已成功删除 ${count} 项待办 🗑️`);
+    showToast(`已成功删除 ${count} 项待办`);
     setSelectedTaskIds(new Set());
     setIsBatchMode(false);
   }, [selectedTaskIds, tasks, cloudStatus.isConfigured, currentUser, showToast]);
@@ -1219,30 +1448,43 @@ export default function App() {
   const isCompactMode = settings.widgetWidth === 'compact';
   const currentThemeObj = THEMES.find(t => t.id === settings.theme) || THEMES[0];
 
+  const renderThemeIcon = (iconKey: ThemeIconKey) => {
+    switch (iconKey) {
+      case 'moon':
+        return <Moon className="w-4 h-4 stroke-[1.65]" />;
+      case 'sun':
+        return <Sun className="w-4 h-4 stroke-[1.65]" />;
+      case 'sunrise':
+        return <Sunrise className="w-4 h-4 stroke-[1.65]" />;
+      case 'cloud':
+        return <Cloud className="w-4 h-4 stroke-[1.65]" />;
+    }
+  };
+
   // Task category tabs for main task section
   const taskCategoryTabs = useMemo(() => [
     {
       view: '即刻完成' as ActiveView,
       label: '即刻完成',
-      icon: <Zap className="w-3.5 h-3.5 text-amber-500" />,
+      icon: <Zap className="w-3.5 h-3.5 stroke-[1.65] text-[var(--accent-amber)]" />,
       count: tasks.filter(t => t.category === '即刻完成' && !t.completed).length
     },
     {
       view: '近期完成' as ActiveView,
       label: '近期完成',
-      icon: <CalendarDays className="w-3.5 h-3.5 text-blue-500" />,
+      icon: <CalendarDays className="w-3.5 h-3.5 stroke-[1.65] text-[var(--accent-sky)]" />,
       count: tasks.filter(t => t.category === '近期完成' && !t.completed).length
     },
     {
       view: '规划待办' as ActiveView,
       label: '规划待办',
-      icon: <Compass className="w-3.5 h-3.5 text-purple-500" />,
+      icon: <Compass className="w-3.5 h-3.5 stroke-[1.65] text-[var(--accent-indigo)]" />,
       count: tasks.filter(t => t.category === '规划待办' && !t.completed).length
     },
     {
       view: '全部事项' as ActiveView,
       label: '全部事项',
-      icon: <Layers className="w-3.5 h-3.5 text-emerald-500" />,
+      icon: <Layers className="w-3.5 h-3.5 stroke-[1.65] text-[var(--accent-emerald)]" />,
       count: tasks.filter(t => !t.completed).length
     }
   ], [tasks]);
@@ -1252,27 +1494,25 @@ export default function App() {
       className="min-h-screen flex flex-col items-center justify-start py-2.5 sm:py-6 px-2 sm:px-4 relative overflow-x-hidden transition-colors duration-250"
       style={{ backgroundColor: 'var(--bg-app)', color: 'var(--text-main)' }}
     >
-      {/* Main Container - Windows Widget Frame */}
+      {/* Main Container */}
       <div
         className={`w-full transition-all duration-300 ${
           isCompactMode ? 'max-w-[420px]' : 'max-w-xl'
         }`}
       >
-        {/* Minimal Desktop Widget Header */}
-        <header className="acrylic-panel rounded-t-2xl px-3 sm:px-4 py-2 border-b border-[var(--border-subtle)] flex items-center justify-between select-none relative z-30">
-          {/* Left: Drawer Hamburger & Direct Category Dropdown Switcher */}
+        {/* iOS 18 Minimalist Sticky Frosted Header */}
+        <header className="ios-glass sticky top-0 z-30 rounded-t-2xl h-12 px-3.5 border-b-[0.5px] border-[var(--border-hairline)] flex items-center justify-between select-none">
+          {/* Left Cluster: Drawer & View Switcher */}
           <div className="flex items-center gap-1.5 min-w-0">
-            {/* Drawer Hamburger Menu Button (Access tags, PM simulation, settings) */}
             <button
               type="button"
               onClick={() => setIsDrawerOpen(true)}
-              className="w-7 h-7 bg-[var(--chip-bg)] hover:bg-[var(--chip-hover)] text-[var(--text-main)] border border-[var(--chip-border)] rounded-lg flex items-center justify-center transition-colors shrink-0"
-              title="打开侧边抽屉（标签管理、PM演示、设置）"
+              className="w-[30px] h-[30px] rounded-[10px] bg-[var(--chip-bg)] hover:bg-[var(--chip-hover)] text-[var(--text-main)] flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+              title="打开侧边抽屉（标签管理、设置）"
             >
-              <Menu className="w-4 h-4 stroke-[2.2]" />
+              <Menu className="w-4 h-4 stroke-[1.65]" />
             </button>
 
-            {/* Single Icon View Switcher with Smooth Toggle Effect */}
             <button
               type="button"
               onClick={() => {
@@ -1283,41 +1523,50 @@ export default function App() {
                   setActiveView('轨迹');
                 }
               }}
-              className="w-7 h-7 rounded-lg bg-[var(--chip-bg)] hover:bg-[var(--chip-hover)] text-[var(--text-main)] border border-[var(--chip-border)] flex items-center justify-center transition-all duration-200 hover:scale-105 active:scale-90 shrink-0 shadow-xs cursor-pointer group"
+              className="w-[30px] h-[30px] rounded-[10px] bg-[var(--chip-bg)] hover:bg-[var(--chip-hover)] text-[var(--text-main)] flex items-center justify-center transition-all active:scale-90 shrink-0 cursor-pointer"
               title={activeView === '轨迹' ? '切换至任务列表' : '切换至轨迹页面（日历与热点）'}
             >
               <AnimatePresence mode="wait" initial={false}>
                 <motion.div
                   key={activeView === '轨迹' ? 'view-list' : 'view-calendar'}
-                  initial={{ scale: 0.6, opacity: 0 }}
+                  initial={{ scale: 0.7, opacity: 0 }}
                   animate={{ scale: 1, opacity: 1 }}
-                  exit={{ scale: 0.6, opacity: 0 }}
-                  transition={{ duration: 0.15, ease: 'easeOut' }}
+                  exit={{ scale: 0.7, opacity: 0 }}
+                  transition={{ duration: 0.14 }}
                   className="flex items-center justify-center"
                 >
                   {activeView === '轨迹' ? (
-                    <ListTodo className="w-4 h-4 text-amber-500" />
+                    <ListTodo className="w-4 h-4 stroke-[1.65] text-[var(--accent-amber)]" />
                   ) : (
-                    <Calendar className="w-4 h-4 text-indigo-400" />
+                    <Calendar className="w-4 h-4 stroke-[1.65] text-[var(--accent-indigo)]" />
                   )}
                 </motion.div>
               </AnimatePresence>
             </button>
           </div>
 
-          {/* Right: User Quick Info and Theme Switcher Buttons */}
+          {/* Right Cluster: Theme Cycle & User Account Capsule */}
           <div className="flex items-center gap-1.5 shrink-0 relative">
-            {/* Theme Switcher Quick Button (Shrunk, compact icon only) */}
             <button
               type="button"
               onClick={handleCycleTheme}
-              className="w-6 h-6 rounded-md bg-[var(--chip-bg)] hover:bg-[var(--chip-hover)] border border-[var(--chip-border)] flex items-center justify-center transition-colors shrink-0 text-xs shadow-xs"
+              className="w-[30px] h-[30px] rounded-[10px] bg-[var(--chip-bg)] hover:bg-[var(--chip-hover)] text-[var(--text-main)] flex items-center justify-center transition-colors shrink-0 cursor-pointer"
               title={`切换主题（当前: ${currentThemeObj.label}，点击切换下一个）`}
             >
-              <span className="text-xs leading-none select-none">{currentThemeObj.icon}</span>
+              <AnimatePresence mode="wait" initial={false}>
+                <motion.div
+                  key={currentThemeObj.id}
+                  initial={{ opacity: 0, scale: 0.75, rotate: -12 }}
+                  animate={{ opacity: 1, scale: 1, rotate: 0 }}
+                  exit={{ opacity: 0, scale: 0.75, rotate: 12 }}
+                  transition={{ duration: 0.15 }}
+                  className="flex items-center justify-center"
+                >
+                  {renderThemeIcon(currentThemeObj.icon)}
+                </motion.div>
+              </AnimatePresence>
             </button>
 
-            {/* User Info Quick Button */}
             <div ref={userDropdownRef} className="relative">
               {currentUser ? (
                 <>
@@ -1326,94 +1575,92 @@ export default function App() {
                     onClick={() => {
                       setIsUserDropdownOpen(prev => !prev);
                     }}
-                    className={`h-7 px-2 rounded-lg border flex items-center gap-1.5 transition-colors text-xs shrink-0 ${
+                    className={`h-[30px] px-2.5 rounded-full border-[0.5px] flex items-center gap-1.5 transition-colors text-xs shrink-0 cursor-pointer ${
                       isUserDropdownOpen
                         ? 'bg-[var(--chip-hover)] border-[var(--border-medium)]'
-                        : 'bg-[var(--chip-bg)] hover:bg-[var(--chip-hover)] border-[var(--chip-border)]'
+                        : 'bg-[var(--chip-bg)] hover:bg-[var(--chip-hover)] border-[var(--border-hairline)]'
                     }`}
                     title={`当前用户: ${currentUser.username} (点击查看详情与账号操作)`}
                   >
-                    <span className="w-4 h-4 rounded-full bg-emerald-500/20 text-emerald-400 font-bold text-[10px] flex items-center justify-center shrink-0">
+                    <span className="w-[18px] h-[18px] rounded-full bg-[var(--accent-emerald)]/18 text-[var(--accent-emerald)] font-semibold text-[10px] flex items-center justify-center shrink-0">
                       {currentUser.username.charAt(0).toUpperCase()}
                     </span>
                     <span className="max-w-[60px] sm:max-w-[88px] truncate text-[11px] font-medium text-[var(--text-main)]">
                       {currentUser.username}
                     </span>
-                    <ChevronDown className={`w-2.5 h-2.5 opacity-60 transition-transform duration-200 ${
+                    <ChevronDown className={`w-3 h-3 stroke-[1.65] opacity-60 transition-transform duration-200 ${
                       isUserDropdownOpen ? 'rotate-180' : ''
                     }`} />
                   </button>
 
-                  {/* Soft background scrim for user dropdown */}
-                  {isUserDropdownOpen && (
-                    <div
-                      className="fixed inset-0 z-40 bg-black/10 dark:bg-black/25 backdrop-blur-[1.5px] transition-opacity"
-                      onClick={() => setIsUserDropdownOpen(false)}
-                    />
-                  )}
-
-                  {/* User Popover Menu */}
-                  {isUserDropdownOpen && (
-                    <div
-                      className="absolute right-0 top-full mt-1.5 w-52 rounded-xl border border-[var(--border-medium)] p-2 z-50 animate-in fade-in zoom-in-95"
-                      style={{
-                        backgroundColor: 'color-mix(in srgb, var(--bg-drawer) 97%, transparent)',
-                        backdropFilter: 'blur(40px) saturate(200%) contrast(105%)',
-                        WebkitBackdropFilter: 'blur(40px) saturate(200%) contrast(105%)',
-                        boxShadow: '0 24px 60px rgba(0,0,0,0.45), 0 4px 16px rgba(0,0,0,0.2), inset 0 1px 0 rgba(255,255,255,0.12)'
-                      }}
-                    >
-                      <div className="flex items-center gap-2.5 px-2 py-1.5 border-b border-[var(--border-subtle)] pb-2 mb-1.5">
-                        <div className="w-8 h-8 rounded-full bg-emerald-500/20 border border-emerald-500/30 text-emerald-400 font-bold text-sm flex items-center justify-center shrink-0">
-                          {currentUser.username.charAt(0).toUpperCase()}
-                        </div>
-                        <div className="min-w-0">
-                          <div className="text-xs font-semibold text-[var(--text-main)] truncate">
-                            {currentUser.username}
-                          </div>
-                          <div className="text-[10px] text-emerald-400 flex items-center gap-1 mt-0.5">
-                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                            <span>云端已实时同步</span>
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="space-y-0.5">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setIsUserDropdownOpen(false);
-                            setIsAuthModalOpen(true);
-                          }}
-                          className="w-full px-2.5 py-1.5 rounded-lg flex items-center gap-2 text-xs text-[var(--text-sub)] hover:text-[var(--text-main)] hover:bg-[var(--chip-bg)] transition-colors"
+                  <AnimatePresence>
+                    {isUserDropdownOpen && (
+                      <>
+                        <div
+                          className="fixed inset-0 z-40"
+                          onClick={() => setIsUserDropdownOpen(false)}
+                        />
+                        <motion.div
+                          variants={SHEET_VARIANTS}
+                          initial="hidden"
+                          animate="visible"
+                          exit="exit"
+                          className="ios-glass absolute right-0 top-full mt-1.5 w-52 rounded-[18px] p-2 z-50"
+                          style={{ boxShadow: 'var(--shadow-sheet)' }}
                         >
-                          <LogIn className="w-3.5 h-3.5 opacity-70" />
-                          <span>切换账号 / 登录新账号</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setIsUserDropdownOpen(false);
-                            handleLogout();
-                            showToast('已安全退出登录');
-                          }}
-                          className="w-full px-2.5 py-1.5 rounded-lg flex items-center gap-2 text-xs text-rose-400 hover:bg-rose-500/10 transition-colors"
-                        >
-                          <LogOut className="w-3.5 h-3.5 opacity-80" />
-                          <span>退出登录</span>
-                        </button>
-                      </div>
-                    </div>
-                  )}
+                          <div className="flex items-center gap-2.5 px-2 py-1.5 border-b-[0.5px] border-[var(--border-hairline)] pb-2 mb-1.5">
+                            <div className="w-8 h-8 rounded-full bg-[var(--accent-emerald)]/18 border-[0.5px] border-[var(--accent-emerald)]/30 text-[var(--accent-emerald)] font-semibold text-sm flex items-center justify-center shrink-0">
+                              {currentUser.username.charAt(0).toUpperCase()}
+                            </div>
+                            <div className="min-w-0">
+                              <div className="text-xs font-semibold text-[var(--text-main)] truncate">
+                                {currentUser.username}
+                              </div>
+                              <div className="text-[10px] text-[var(--accent-emerald)] flex items-center gap-1 mt-0.5">
+                                <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent-emerald)]" />
+                                <span>云端已实时同步</span>
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="space-y-0.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setIsUserDropdownOpen(false);
+                                setIsAuthModalOpen(true);
+                              }}
+                              className="w-full px-2.5 py-1.5 rounded-[10px] flex items-center gap-2 text-xs text-[var(--text-sub)] hover:text-[var(--text-main)] hover:bg-[var(--chip-bg)] transition-colors cursor-pointer"
+                            >
+                              <LogIn className="w-3.5 h-3.5 stroke-[1.65] opacity-75" />
+                              <span>切换账号 / 登录新账号</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setIsUserDropdownOpen(false);
+                                handleLogout();
+                                showToast('已安全退出登录');
+                              }}
+                              className="w-full px-2.5 py-1.5 rounded-[10px] flex items-center gap-2 text-xs text-[var(--accent-cherry)] hover:bg-[var(--accent-cherry-subtle)] transition-colors cursor-pointer"
+                            >
+                              <LogOut className="w-3.5 h-3.5 stroke-[1.65] opacity-85" />
+                              <span>退出登录</span>
+                            </button>
+                          </div>
+                        </motion.div>
+                      </>
+                    )}
+                  </AnimatePresence>
                 </>
               ) : (
                 <button
                   type="button"
                   onClick={() => setIsAuthModalOpen(true)}
-                  className="h-7 px-2.5 rounded-lg bg-[var(--chip-bg)] hover:bg-[var(--chip-hover)] border border-[var(--chip-border)] flex items-center gap-1.5 transition-colors text-xs text-[var(--text-main)] shrink-0"
+                  className="h-[30px] px-2.5 rounded-full bg-[var(--chip-bg)] hover:bg-[var(--chip-hover)] border-[0.5px] border-[var(--border-hairline)] flex items-center gap-1.5 transition-colors text-xs text-[var(--text-main)] shrink-0 cursor-pointer"
                   title="登录后可跨设备云同步待办事项"
                 >
-                  <User className="w-3.5 h-3.5 text-[var(--text-sub)]" />
+                  <User className="w-3.5 h-3.5 stroke-[1.65] text-[var(--text-sub)]" />
                   <span className="text-[11px] font-medium">登录</span>
                 </button>
               )}
@@ -1422,10 +1669,20 @@ export default function App() {
         </header>
 
         {/* Main Body */}
-        <main className="acrylic-panel rounded-b-2xl p-3.5 sm:p-4 pt-3 pb-24 shadow-2xl min-h-[540px] relative overflow-hidden">
-          {/* Task Category Switcher Tabs (Combined segmented control pill bar fitting in one screen with full labels) */}
+        <motion.main
+          id="cherry-task-list-stage"
+          animate={
+            isTaskListHit
+              ? { y: activeSkin.dexId === 54 ? -6 : 0, scale: 0.992 }
+              : { y: 0, scale: 1 }
+          }
+          transition={{ duration: 0.22, ease: 'easeOut' }}
+          className="rounded-b-2xl p-3.5 sm:p-4 pt-3 pb-24 min-h-[540px] relative overflow-hidden border-x-[0.5px] border-b-[0.5px] border-[var(--border-hairline)]"
+          style={{ backgroundColor: 'var(--bg-canvas-elevated)', boxShadow: 'var(--shadow-sheet)' }}
+        >
+          {/* iOS Segmented Control */}
           {activeView !== '轨迹' && (
-            <div className="flex items-center p-0.5 sm:p-1 rounded-xl bg-[var(--chip-bg)] border border-[var(--chip-border)] mb-2.5 select-none w-full gap-0.5 sm:gap-1 shadow-xs">
+            <div className="p-[3px] rounded-[12px] bg-[var(--chip-bg)] border-[0.5px] border-[var(--border-hairline)] flex items-center relative mb-3 select-none w-full">
               {taskCategoryTabs.map((tab) => {
                 const isActive = activeView === tab.view;
                 return (
@@ -1437,19 +1694,26 @@ export default function App() {
                       setLastTaskCategory(tab.view);
                     }}
                     title={`${tab.label} (${tab.count}项待办)`}
-                    className={`flex-1 min-w-0 h-7 px-0.5 sm:px-1 rounded-lg text-[10px] sm:text-[11px] font-medium flex items-center justify-center gap-0.5 sm:gap-1 transition-all cursor-pointer ${
+                    className={`relative flex-1 min-w-0 h-7 px-1 rounded-[9px] text-[11px] sm:text-[12px] tracking-[-0.01em] flex items-center justify-center gap-1 transition-colors cursor-pointer ${
                       isActive
-                        ? 'bg-[var(--bg-card)] text-[var(--text-main)] font-semibold shadow-xs border border-[var(--border-medium)]'
-                        : 'text-[var(--text-sub)] hover:text-[var(--text-main)] hover:bg-[var(--chip-hover)]/60 border border-transparent'
+                        ? 'text-[var(--text-main)] font-semibold'
+                        : 'text-[var(--text-sub)] hover:text-[var(--text-main)] font-medium'
                     }`}
                   >
-                    <span className="shrink-0 scale-85 sm:scale-95">{tab.icon}</span>
-                    <span className="whitespace-nowrap tracking-tight">{tab.label}</span>
+                    {isActive && (
+                      <motion.div
+                        layoutId="category-segment-pill"
+                        transition={SPRING_SNAPPY}
+                        className="absolute inset-0 rounded-[9px] bg-[var(--bg-card)] shadow-[var(--shadow-card)] border-[0.5px] border-[var(--border-hairline)]"
+                      />
+                    )}
+                    <span className="relative z-10 shrink-0">{tab.icon}</span>
+                    <span className="relative z-10 whitespace-nowrap">{tab.label}</span>
                     <span
-                      className={`text-[9px] font-mono px-1 py-0 rounded-full shrink-0 ${
+                      className={`relative z-10 tabular-nums text-[10px] px-1.5 py-[1px] rounded-full shrink-0 font-semibold ${
                         isActive
-                          ? 'bg-[var(--accent-bg)] text-[var(--accent-fg)] font-semibold'
-                          : 'bg-[var(--chip-hover)] text-[var(--text-faint)]'
+                          ? 'bg-[var(--accent-bg)] text-[var(--accent-fg)]'
+                          : 'text-[var(--text-faint)]'
                       }`}
                     >
                       {tab.count}
@@ -1462,7 +1726,7 @@ export default function App() {
 
           {/* Active Tag Filter Indicator */}
           {filterTag && (
-            <div className="mb-3 px-2 py-1 rounded-lg bg-[var(--chip-bg)] border border-[var(--chip-border)] flex items-center justify-between text-xs">
+            <div className="mb-3 px-2.5 py-1.5 rounded-[10px] bg-[var(--bg-card)] border-[0.5px] border-[var(--border-hairline)] shadow-[var(--shadow-card)] flex items-center justify-between text-xs">
               <span className="flex items-center gap-1.5 text-[var(--text-sub)]">
                 <span>当前标签过滤:</span>
                 <span className="font-semibold text-[var(--text-main)]">#{filterTag}</span>
@@ -1470,9 +1734,10 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setFilterTag(null)}
-                className="text-[11px] text-[var(--text-faint)] hover:text-[var(--text-main)] transition-colors"
+                className="inline-flex items-center gap-1 text-[11px] text-[var(--text-faint)] hover:text-[var(--text-main)] transition-colors cursor-pointer"
               >
-                清除筛选 ✕
+                <span>清除筛选</span>
+                <X className="w-3 h-3 stroke-[1.65]" />
               </button>
             </div>
           )}
@@ -1509,7 +1774,7 @@ export default function App() {
               />
             )}
           </div>
-        </main>
+        </motion.main>
       </div>
 
       {/* Floating Bottom Input Bar with Voice-to-Text (长按拖拽樱桃时淡出，在轨迹只读视图下隐藏) */}
@@ -1525,6 +1790,14 @@ export default function App() {
             apiKey={settings.jevApiKey}
             endpoint={settings.jevEndpoint}
             allowFallback={settings.allowFallback ?? false}
+            aiConfig={{
+              provider: settings.aiProvider,
+              geminiApiKey: settings.geminiApiKey,
+              geminiModel: settings.geminiModel,
+              llmBaseUrl: settings.llmBaseUrl,
+              llmApiKey: settings.llmApiKey,
+              llmModel: settings.llmModel
+            }}
             userTags={allTags}
             existingTasks={tasks}
           />
@@ -1582,7 +1855,12 @@ export default function App() {
         isGestureActive={!!gestureData}
         isMagnetized={animalActiveTarget === 'complete'}
         isChomping={animalChompingTarget === 'complete'}
+        externalActionTrigger={externalCompanionAction}
+        onPreviewSkillAttack={triggerSkillShowcase}
       />
+
+      {/* 宝可梦清理任务溢出技能攻击特效层 */}
+      <PokemonSkillAttackOverlay attack={skillAttackPayload} />
 
       {/* Jev Duplicate Detection Resolution Modal */}
       <JevDuplicateModal
@@ -1612,24 +1890,20 @@ export default function App() {
       {/* Global Toast Notification - Compact Frosted Glass Capsule with optional Action Button */}
       <AnimatePresence>
         {toastInfo && (
-          <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[140] pointer-events-auto flex justify-center">
+          <div className="fixed top-4 inset-x-3 z-[140] pointer-events-none flex justify-center">
             <motion.div
-              initial={{ opacity: 0, y: -8, scale: 0.92 }}
+              initial={{ opacity: 0, y: -8, scale: 0.94 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: -6, scale: 0.94 }}
-              transition={{ duration: 0.16, ease: 'easeOut' }}
-              className="px-3.5 py-1.5 rounded-full border flex items-center gap-2 select-none"
+              exit={{ opacity: 0, y: -6, scale: 0.95 }}
+              transition={SPRING_SNAPPY}
+              className="pointer-events-auto ios-glass max-w-full px-3.5 py-2 rounded-full flex items-center gap-2 select-none"
               style={{
-                backgroundColor: 'color-mix(in srgb, var(--bg-drawer) 96%, transparent)',
-                backdropFilter: 'blur(36px) saturate(190%) contrast(105%)',
-                WebkitBackdropFilter: 'blur(36px) saturate(190%) contrast(105%)',
-                borderColor: 'var(--border-medium)',
                 color: 'var(--text-main)',
-                boxShadow: '0 16px 36px rgba(0,0,0,0.35), 0 2px 8px rgba(0,0,0,0.15), inset 0 1px 0 rgba(255,255,255,0.15)'
+                boxShadow: 'var(--shadow-sheet)'
               }}
             >
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0 shadow-[0_0_6px_rgba(52,211,153,0.8)]" />
-              <span className="text-xs font-medium leading-none whitespace-nowrap">{toastInfo.message}</span>
+              <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent-emerald)] shrink-0" />
+              <span className="text-xs font-medium leading-snug truncate min-w-0">{toastInfo.message}</span>
               {toastInfo.actionText && toastInfo.onAction && (
                 <button
                   type="button"
@@ -1637,10 +1911,10 @@ export default function App() {
                     toastInfo.onAction?.();
                     setToastInfo(null);
                   }}
-                  className="ml-1 px-2 py-0.5 rounded-full bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-400 text-[11px] font-semibold flex items-center gap-0.5 transition-colors cursor-pointer"
+                  className="shrink-0 whitespace-nowrap ml-0.5 px-2.5 py-1 rounded-full bg-[var(--accent-emerald)]/15 hover:bg-[var(--accent-emerald)]/25 text-[var(--accent-emerald)] text-[11px] font-semibold inline-flex items-center gap-0.5 transition-colors cursor-pointer"
                 >
                   <span>{toastInfo.actionText}</span>
-                  <ChevronRight className="w-3 h-3" />
+                  <ChevronRight className="w-3 h-3 stroke-[1.65] shrink-0" />
                 </button>
               )}
             </motion.div>
