@@ -178,14 +178,22 @@ export const FloatingInputBar: React.FC<FloatingInputBarProps> = ({
   ]);
 
   // Cleanup speech recognition on unmount
+  const manualSpeechStopRef = useRef(false);
+  const hasSpeechResultRef = useRef(false);
+
   useEffect(() => {
     return () => {
       if (recognitionRef.current) {
         try {
+          recognitionRef.current.onstart = null;
+          recognitionRef.current.onresult = null;
+          recognitionRef.current.onerror = null;
+          recognitionRef.current.onend = null;
           recognitionRef.current.abort();
         } catch (e) {
           // ignore
         }
+        recognitionRef.current = null;
       }
     };
   }, []);
@@ -194,6 +202,7 @@ export const FloatingInputBar: React.FC<FloatingInputBarProps> = ({
   const toggleListening = () => {
     setSpeechError(null);
     if (isListening) {
+      manualSpeechStopRef.current = true;
       if (recognitionRef.current) {
         try {
           recognitionRef.current.stop();
@@ -207,34 +216,51 @@ export const FloatingInputBar: React.FC<FloatingInputBarProps> = ({
 
     const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
     if (!SpeechRecognition) {
-      setSpeechError('当前浏览器不支持语音识别，请在 Chrome / Edge 中尝试或直接打字输入。');
+      setSpeechError('当前浏览器不支持网页语音识别，可使用系统键盘语音或直接打字输入。');
       setTimeout(() => setSpeechError(null), 4000);
       return;
     }
 
     try {
+      // 清理旧实例并剥离事件监听，防止异步 abort() 回调冲撞新建会话导致安卓 Edge 报 aborted
       if (recognitionRef.current) {
+        const oldRec = recognitionRef.current;
+        recognitionRef.current = null;
         try {
-          recognitionRef.current.abort();
+          oldRec.onstart = null;
+          oldRec.onresult = null;
+          oldRec.onerror = null;
+          oldRec.onend = null;
+          oldRec.abort();
         } catch (e) {
           // ignore
         }
       }
 
+      manualSpeechStopRef.current = false;
+      hasSpeechResultRef.current = false;
       baseTextRef.current = inputText;
+
+      const isMobileUa =
+        typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
 
       const recognition = new SpeechRecognition();
       recognition.lang = 'zh-CN';
-      recognition.continuous = true;
+      // 安卓 Edge / 移动端 WebView 对 continuous = true 支持不完整，开启单句识别可显著避免 aborted
+      recognition.continuous = !isMobileUa;
       recognition.interimResults = true;
+      recognition.maxAlternatives = 1;
 
       recognition.onstart = () => {
+        if (recognitionRef.current !== recognition) return;
         setIsListening(true);
         if (!isOpen) setIsOpen(true);
       };
 
       // Correctly compute speech text from total session results to prevent duplication
       recognition.onresult = (event: any) => {
+        if (recognitionRef.current !== recognition) return;
+        hasSpeechResultRef.current = true;
         let finalTranscript = '';
         let interimTranscript = '';
 
@@ -256,26 +282,45 @@ export const FloatingInputBar: React.FC<FloatingInputBarProps> = ({
       };
 
       recognition.onerror = (event: any) => {
-        console.warn('Speech error:', event.error);
-        if (event.error === 'not-allowed') {
-          setSpeechError('麦克风权限未开启，请在浏览器地址栏允许麦克风权限。');
-        } else if (event.error !== 'no-speech') {
-          setSpeechError(`语音识别提示: ${event.error}`);
+        if (recognitionRef.current !== recognition) return;
+        const errCode = event?.error;
+        console.warn('Speech error:', errCode);
+
+        if (errCode === 'not-allowed' || errCode === 'service-not-allowed') {
+          setSpeechError('麦克风或系统语音权限未开启，请检查浏览器权限或使用键盘语音输入。');
+        } else if (errCode === 'audio-capture') {
+          setSpeechError('未检测到可用麦克风设备，请检查录音设备占用情况。');
+        } else if (errCode === 'network') {
+          setSpeechError('在线语音服务连接失败，请检查网络或使用系统输入法语音。');
+        } else if (errCode === 'aborted') {
+          // 主动结束、已拿到识别文本或系统语音弹窗正常收起时不弹出误导性报错
+          if (!manualSpeechStopRef.current && !hasSpeechResultRef.current) {
+            setSpeechError('当前浏览器语音服务被中断或暂不可用，可使用系统键盘语音直接输入。');
+          }
+        } else if (errCode !== 'no-speech') {
+          setSpeechError(`语音识别提示: ${errCode}`);
         }
         setIsListening(false);
         setTimeout(() => setSpeechError(null), 4000);
       };
 
       recognition.onend = () => {
+        if (recognitionRef.current !== recognition) return;
+        recognitionRef.current = null;
         setIsListening(false);
       };
 
       recognitionRef.current = recognition;
+      // 防止触发软键盘弹出抢占安卓麦克风焦点
+      if (document.activeElement instanceof HTMLElement) {
+        document.activeElement.blur();
+      }
       recognition.start();
     } catch (err: any) {
       console.warn('Failed to start speech recognition:', err);
-      setSpeechError('无法启动语音识别服务');
+      setSpeechError('无法启动语音识别服务，请改用键盘语音或打字输入。');
       setIsListening(false);
+      setTimeout(() => setSpeechError(null), 4000);
     }
   };
 
@@ -316,10 +361,10 @@ export const FloatingInputBar: React.FC<FloatingInputBarProps> = ({
   };
 
   useEffect(() => {
-    if (isOpen && inputRef.current) {
+    if (isOpen && !isListening && inputRef.current) {
       inputRef.current.focus();
     }
-  }, [isOpen]);
+  }, [isOpen, isListening]);
 
   return (
     <div className="fixed bottom-4 inset-x-0 mx-auto max-w-[460px] px-3 sm:px-4 z-40">

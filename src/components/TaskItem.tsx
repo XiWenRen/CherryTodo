@@ -166,8 +166,18 @@ export const TaskItem: React.FC<TaskItemProps> = ({
   // Long press tracking refs
   const longPressTimerRef = useRef<NodeJS.Timeout | null>(null);
   const pointerStartPosRef = useRef<{ x: number; y: number } | null>(null);
+  const pointerLatestPosRef = useRef<{ x: number; y: number } | null>(null);
+  const pointerTypeRef = useRef<string>('mouse');
+  const activePointerIdRef = useRef<number | null>(null);
+  const gestureTargetElRef = useRef<HTMLElement | null>(null);
   const cardRectRef = useRef<CardRect | null>(null);
   const isGestureActiveRef = useRef(false);
+
+  useEffect(() => {
+    return () => {
+      if (longPressTimerRef.current) clearTimeout(longPressTimerRef.current);
+    };
+  }, []);
 
   const handleUpdateNote = (index: number, newText: string) => {
     setEditNotes(prev => {
@@ -300,6 +310,10 @@ export const TaskItem: React.FC<TaskItemProps> = ({
 
     // Record pointer position and card bounding box
     pointerStartPosRef.current = { x: e.clientX, y: e.clientY };
+    pointerLatestPosRef.current = { x: e.clientX, y: e.clientY };
+    pointerTypeRef.current = e.pointerType || 'mouse';
+    activePointerIdRef.current = e.pointerId;
+    gestureTargetElRef.current = e.currentTarget as HTMLElement;
     const rect = e.currentTarget.getBoundingClientRect();
     cardRectRef.current = {
       left: rect.left,
@@ -315,21 +329,33 @@ export const TaskItem: React.FC<TaskItemProps> = ({
 
     longPressTimerRef.current = setTimeout(() => {
       isGestureActiveRef.current = true;
+      // 激活手势后锁定指针捕获，防止移动端在滑动瞬间丢失跟踪
+      if (gestureTargetElRef.current && activePointerIdRef.current !== null) {
+        try {
+          gestureTargetElRef.current.setPointerCapture(activePointerIdRef.current);
+        } catch {}
+      }
       if (typeof navigator !== 'undefined' && navigator.vibrate) {
         try { navigator.vibrate(15); } catch {}
       }
-      if (pointerStartPosRef.current && cardRectRef.current && onStartGesture) {
-        onStartGesture(task, pointerStartPosRef.current, cardRectRef.current);
+      const spawnPoint = pointerLatestPosRef.current || pointerStartPosRef.current;
+      if (spawnPoint && cardRectRef.current && onStartGesture) {
+        onStartGesture(task, spawnPoint, cardRectRef.current);
       }
     }, 240);
   };
 
   const handlePointerMove = (e: React.PointerEvent) => {
-    if (!pointerStartPosRef.current || isGestureActiveRef.current) return;
-    const dx = Math.abs(e.clientX - pointerStartPosRef.current.x);
-    const dy = Math.abs(e.clientY - pointerStartPosRef.current.y);
-    // If movement exceeds 6px before timer fires, cancel long press to allow smooth swipe/scroll
-    if (dx > 6 || dy > 6) {
+    if (!pointerStartPosRef.current) return;
+    pointerLatestPosRef.current = { x: e.clientX, y: e.clientY };
+    if (isGestureActiveRef.current) return;
+    const dist = Math.hypot(
+      e.clientX - pointerStartPosRef.current.x,
+      e.clientY - pointerStartPosRef.current.y
+    );
+    // 移动端触屏手指按压存在自然微抖动，放宽至 14px（鼠标保留 7px）避免未触发即被取消
+    const cancelThreshold = pointerTypeRef.current === 'touch' ? 14 : 7;
+    if (dist > cancelThreshold) {
       if (longPressTimerRef.current) {
         clearTimeout(longPressTimerRef.current);
         longPressTimerRef.current = null;
@@ -342,34 +368,19 @@ export const TaskItem: React.FC<TaskItemProps> = ({
       clearTimeout(longPressTimerRef.current);
       longPressTimerRef.current = null;
     }
+    if (gestureTargetElRef.current && activePointerIdRef.current !== null) {
+      try {
+        if (gestureTargetElRef.current.hasPointerCapture?.(activePointerIdRef.current)) {
+          gestureTargetElRef.current.releasePointerCapture(activePointerIdRef.current);
+        }
+      } catch {}
+    }
+    activePointerIdRef.current = null;
   };
 
   // Dynamic time status and color
   const dueStatus = getDueDateStatus(task);
   const isOverdue = !task.completed && dueStatus.isOverdue;
-
-  // 樱桃投喂手势调度中：保留原始占位空间，仅展示优雅的虚线框
-  if (isGhost) {
-    return (
-      <motion.div
-        layout="position"
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0, scale: 0.96 }}
-        transition={SPRING_GENTLE}
-        className="w-full rounded-[14px] border-[0.5px] border-dashed border-[var(--accent-cherry)]/45 bg-[var(--accent-cherry-subtle)]/40 flex items-center justify-center select-none pointer-events-none transition-colors"
-        style={{
-          height: cardRectRef.current?.height ? `${cardRectRef.current.height}px` : '48px',
-          minHeight: '48px'
-        }}
-      >
-        <span className="text-[11px] font-medium text-[var(--accent-cherry)]/80 flex items-center gap-1.5 tracking-wide">
-          <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent-cherry)]/60 animate-ping" />
-          <span>正在投喂...</span>
-        </span>
-      </motion.div>
-    );
-  }
 
   return (
     <motion.div
@@ -380,8 +391,20 @@ export const TaskItem: React.FC<TaskItemProps> = ({
       transition={SPRING_GENTLE}
       className="relative w-full rounded-[14px] overflow-hidden select-none group/card-wrapper bg-[var(--chip-bg)]/30"
     >
+      {/* 樱桃投喂手势调度中：同节点内覆盖虚线占位框，保持原触控卡片 DOM 挂载不断流 */}
+      {isGhost && (
+        <div
+          className="absolute inset-0 z-20 rounded-[14px] border-[0.5px] border-dashed border-[var(--accent-cherry)]/45 bg-[var(--accent-cherry-subtle)]/40 flex items-center justify-center select-none pointer-events-none"
+        >
+          <span className="text-[11px] font-medium text-[var(--accent-cherry)]/80 flex items-center gap-1.5 tracking-wide">
+            <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent-cherry)]/60 animate-ping" />
+            <span>正在投喂...</span>
+          </span>
+        </div>
+      )}
+
       {/* Swipe Action Floating Dock Behind Card (Revealed on Left Swipe) */}
-      {!task.completed && !isEditing && !isBatchMode && (
+      {!task.completed && !isEditing && !isBatchMode && !isGhost && (
         <div className="absolute inset-y-0 right-0 w-[132px] flex items-center justify-end gap-1.5 p-1 z-0">
           {/* 延后 Capsule Button */}
           <button
@@ -415,13 +438,13 @@ export const TaskItem: React.FC<TaskItemProps> = ({
         </div>
       )}
 
-      {/* Foreground Swipeable Card */}
+      {/* Foreground Swipeable Card (isGhost 时保留 DOM 挂载仅隐藏，防止移动端失去 touchmove/touchend) */}
       <motion.div
-        drag={!isEditing && !isBatchMode && !task.completed ? "x" : false}
+        drag={!isEditing && !isBatchMode && !task.completed && !isGhost ? "x" : false}
         dragDirectionLock
         dragConstraints={{ left: -132, right: 0 }}
         dragElastic={0.25}
-        animate={{ x: swipeOffset }}
+        animate={{ x: isGhost ? 0 : swipeOffset }}
         transition={SPRING_FLUID}
         onDragStart={() => {
           if (longPressTimerRef.current) {
@@ -430,6 +453,7 @@ export const TaskItem: React.FC<TaskItemProps> = ({
           }
         }}
         onDragEnd={(_, info) => {
+          if (isGhost) return;
           if (info.offset.x < -45 || info.velocity.x < -200) {
             setSwipeOffset(-132);
           } else {
@@ -447,12 +471,14 @@ export const TaskItem: React.FC<TaskItemProps> = ({
         }}
         onClick={handleCardClick}
         style={{
-          touchAction: 'pan-y',
+          touchAction: isGhost ? 'none' : 'pan-y',
           WebkitTouchCallout: 'none',
           WebkitUserSelect: 'none',
           userSelect: 'none'
         }}
         className={`relative z-10 w-full rounded-[14px] px-3.5 py-2.5 transition-colors duration-150 bg-[var(--bg-card)] border-[0.5px] shadow-[var(--shadow-card)] select-none cursor-pointer ${
+          isGhost ? 'opacity-0 pointer-events-none' : ''
+        } ${
           task.completed
             ? 'opacity-50 border-transparent'
             : isSelected

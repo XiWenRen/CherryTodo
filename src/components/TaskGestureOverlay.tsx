@@ -131,6 +131,14 @@ export const TaskGestureOverlay: React.FC<TaskGestureOverlayProps> = ({
   useEffect(() => {
     if (!gestureData) return;
 
+    // 锁定移动端页面滚动与弹性回弹，防止长按拖拽时被浏览器接管滚动触发 cancel
+    const prevBodyTouchAction = document.body.style.touchAction;
+    const prevHtmlOverscroll = document.documentElement.style.overscrollBehavior;
+    document.body.style.touchAction = 'none';
+    document.documentElement.style.overscrollBehavior = 'none';
+
+    const AURA_MAGNETIC_RADIUS = 64;
+
     const processMove = (clientX: number, clientY: number) => {
       if (isThrowingRef.current) return;
       const prevX = currentPosRef.current.x;
@@ -141,21 +149,19 @@ export const TaskGestureOverlay: React.FC<TaskGestureOverlayProps> = ({
       currentPosRef.current = { x: clientX, y: clientY };
       setCherryPos({ x: clientX, y: clientY });
 
-        // 核心目标：检测与常驻悬浮球的距离，精准匹配 52px 光圈视觉感应半径
-        const AURA_MAGNETIC_RADIUS = 52;
-        let detected: GestureActionType = 'none';
-        const ballEl = document.getElementById('floating-companion-ball');
-        if (ballEl) {
-          const ballRect = ballEl.getBoundingClientRect();
-          const ballCenterX = ballRect.left + ballRect.width / 2;
-          const ballCenterY = ballRect.top + ballRect.height / 2;
-          const distToBall = Math.hypot(clientX - ballCenterX, clientY - ballCenterY);
+      // 核心目标：检测与常驻悬浮球的距离（64px 适配移动端手指磁吸手感）
+      let detected: GestureActionType = 'none';
+      const ballEl = document.getElementById('floating-companion-ball');
+      if (ballEl) {
+        const ballRect = ballEl.getBoundingClientRect();
+        const ballCenterX = ballRect.left + ballRect.width / 2;
+        const ballCenterY = ballRect.top + ballRect.height / 2;
+        const distToBall = Math.hypot(clientX - ballCenterX, clientY - ballCenterY);
 
-          // 精准匹配外圈光圈范围 (52px 判定为吸附光圈内)
-          if (distToBall <= AURA_MAGNETIC_RADIUS) {
-            detected = 'complete';
-          }
+        if (distToBall <= AURA_MAGNETIC_RADIUS) {
+          detected = 'complete';
         }
+      }
 
       if (detected !== activeTargetRef.current) {
         activeTargetRef.current = detected;
@@ -169,8 +175,8 @@ export const TaskGestureOverlay: React.FC<TaskGestureOverlayProps> = ({
     };
 
     const handlePointerMove = (e: PointerEvent) => {
-      // 若鼠标已松开（buttons === 0），安全触发释放
-      if (e.buttons === 0 && !isThrowingRef.current) {
+      // 仅对鼠标校验 buttons === 0，避免安卓触屏偶发 buttons=0 误触提前松手
+      if (e.pointerType === 'mouse' && e.buttons === 0 && !isThrowingRef.current) {
         handleRelease();
         return;
       }
@@ -265,7 +271,7 @@ export const TaskGestureOverlay: React.FC<TaskGestureOverlayProps> = ({
       let target = activeTargetRef.current;
       const releasePos = currentPosRef.current;
 
-      // 释放时若在光圈感应范围（<= 52px）内，执行抛物线投喂
+      // 释放时若在光圈感应范围（<= 64px）内，执行抛物线投喂
       if (target === 'none') {
         const ballEl = document.getElementById('floating-companion-ball');
         if (ballEl) {
@@ -273,7 +279,7 @@ export const TaskGestureOverlay: React.FC<TaskGestureOverlayProps> = ({
           const ballCenterX = ballRect.left + ballRect.width / 2;
           const ballCenterY = ballRect.top + ballRect.height / 2;
           const dist = Math.hypot(releasePos.x - ballCenterX, releasePos.y - ballCenterY);
-          if (dist <= 52) {
+          if (dist <= AURA_MAGNETIC_RADIUS) {
             target = 'complete';
           }
         }
@@ -291,19 +297,39 @@ export const TaskGestureOverlay: React.FC<TaskGestureOverlayProps> = ({
 
     const handleCancel = () => {
       if (isThrowingRef.current) return;
+      // 若系统触发 cancel 时手指已进入磁吸范围，仍顺势完成投喂而不是直接丢弃
+      if (activeTargetRef.current === 'complete') {
+        executeParabolicThrow('complete', currentPosRef.current.x, currentPosRef.current.y);
+        return;
+      }
       onTargetChangeRef.current?.('none');
       onChompChangeRef.current?.(null);
       onCloseRef.current?.();
     };
 
-    window.addEventListener('pointermove', handlePointerMove);
-    window.addEventListener('pointerup', handleRelease);
-    window.addEventListener('pointercancel', handleCancel);
-    window.addEventListener('mouseup', handleRelease);
+    const handlePointerCancel = (e: PointerEvent) => {
+      // 移动端在 touch -> scroll 协商偶发 pointercancel 时，交由 touchcancel/touchend 裁决，避免误杀拖动
+      if (e.pointerType === 'touch') return;
+      handleCancel();
+    };
 
-    window.addEventListener('touchmove', handleTouchMove, { passive: false });
-    window.addEventListener('touchend', handleRelease);
-    window.addEventListener('touchcancel', handleCancel);
+    const handleTouchEndOrCancel = (e: TouchEvent) => {
+      if (e.touches && e.touches.length > 0) return;
+      if (e.type === 'touchcancel') {
+        handleCancel();
+      } else {
+        handleRelease();
+      }
+    };
+
+    window.addEventListener('pointermove', handlePointerMove, { capture: true });
+    window.addEventListener('pointerup', handleRelease, { capture: true });
+    window.addEventListener('pointercancel', handlePointerCancel, { capture: true });
+    window.addEventListener('mouseup', handleRelease, { capture: true });
+
+    window.addEventListener('touchmove', handleTouchMove, { passive: false, capture: true });
+    window.addEventListener('touchend', handleTouchEndOrCancel, { capture: true });
+    window.addEventListener('touchcancel', handleTouchEndOrCancel, { capture: true });
 
     // 8 秒超时无操作保底安全退出
     const safetyTimer = setTimeout(() => {
@@ -314,16 +340,18 @@ export const TaskGestureOverlay: React.FC<TaskGestureOverlayProps> = ({
 
     return () => {
       clearTimeout(safetyTimer);
+      document.body.style.touchAction = prevBodyTouchAction;
+      document.documentElement.style.overscrollBehavior = prevHtmlOverscroll;
       if (animFrameRef.current) {
         cancelAnimationFrame(animFrameRef.current);
       }
-      window.removeEventListener('pointermove', handlePointerMove);
-      window.removeEventListener('pointerup', handleRelease);
-      window.removeEventListener('pointercancel', handleCancel);
-      window.removeEventListener('mouseup', handleRelease);
-      window.removeEventListener('touchmove', handleTouchMove);
-      window.removeEventListener('touchend', handleRelease);
-      window.removeEventListener('touchcancel', handleCancel);
+      window.removeEventListener('pointermove', handlePointerMove, { capture: true });
+      window.removeEventListener('pointerup', handleRelease, { capture: true });
+      window.removeEventListener('pointercancel', handlePointerCancel, { capture: true });
+      window.removeEventListener('mouseup', handleRelease, { capture: true });
+      window.removeEventListener('touchmove', handleTouchMove, { capture: true });
+      window.removeEventListener('touchend', handleTouchEndOrCancel, { capture: true });
+      window.removeEventListener('touchcancel', handleTouchEndOrCancel, { capture: true });
     };
   }, [gestureData?.task?.id, activeSkin]);
 
@@ -332,7 +360,7 @@ export const TaskGestureOverlay: React.FC<TaskGestureOverlayProps> = ({
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-[150] select-none touch-none overflow-hidden pointer-events-none">
+      <div className="fixed inset-0 z-[150] select-none touch-none overflow-hidden pointer-events-auto">
         
         {/* ========================================================= */}
         {/* 动态抛物线飞向悬浮球伴侣嘴巴的卡通樱桃 */}
