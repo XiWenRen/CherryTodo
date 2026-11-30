@@ -490,7 +490,7 @@ const CuteCompanionThought: React.FC<{ mood: 'wait' | 'magnet' | 'fed'; dexId?: 
     const minX = Math.max(8, Math.round(stageLeft + insetX));
     const maxX = Math.max(minX, Math.round(Math.min(window.innerWidth - ballSize - 8, stageRight - ballSize - insetX)));
     const minY = Math.max(8, Math.round(stageTop + insetY));
-    const maxY = Math.max(minY, Math.round(Math.min(window.innerHeight - ballSize - 12, stageBottom - ballSize - insetY)));
+    const maxY = Math.max(minY, Math.round(Math.min(window.innerHeight - ballSize - 84, stageBottom - ballSize - insetY)));
     const defaultX = maxX;
     const defaultY = Math.max(minY, Math.min(maxY, Math.round(stageTop + (stageBottom - stageTop) * 0.44)));
     return { minX, maxX, minY, maxY, defaultX, defaultY };
@@ -561,16 +561,20 @@ const CuteCompanionThought: React.FC<{ mood: 'wait' | 'magnet' | 'fed'; dexId?: 
   const stageBounds = getStageBounds(isCompactMode);
   const isRightSide = currentCoords.x >= (stageBounds.minX + stageBounds.maxX) / 2;
 
-  // 指针拖拽跟踪
+  // 指针拖拽跟踪（仅在真正发生 >10px 位移时才捕获指针，避免移动端 Safari/Chrome 吞掉轻触 click）
   const dragStartRef = useRef<{ startX: number; startY: number; initX: number; initY: number } | null>(null);
   const hasDraggedRef = useRef<boolean>(false);
+  const justDraggedRef = useRef<boolean>(false);
+  const justDraggedTimerRef = useRef<NodeJS.Timeout | null>(null);
   const [isDragging, setIsDragging] = useState(false);
 
-  const handlePointerDown = (e: React.PointerEvent) => {
-    try {
-      (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-    } catch {}
+  useEffect(() => {
+    return () => {
+      if (justDraggedTimerRef.current) clearTimeout(justDraggedTimerRef.current);
+    };
+  }, []);
 
+  const handlePointerDown = (e: React.PointerEvent) => {
     dragStartRef.current = {
       startX: e.clientX,
       startY: e.clientY,
@@ -585,10 +589,13 @@ const CuteCompanionThought: React.FC<{ mood: 'wait' | 'magnet' | 'fed'; dexId?: 
     const dx = e.clientX - dragStartRef.current.startX;
     const dy = e.clientY - dragStartRef.current.startY;
 
-    if (!hasDraggedRef.current && (Math.abs(dx) > 4 || Math.abs(dy) > 4)) {
+    if (!hasDraggedRef.current && Math.hypot(dx, dy) > 10) {
       hasDraggedRef.current = true;
       setIsDragging(true);
       setIsPopoverOpen(false);
+      try {
+        (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+      } catch {}
     }
 
     if (hasDraggedRef.current) {
@@ -602,7 +609,9 @@ const CuteCompanionThought: React.FC<{ mood: 'wait' | 'magnet' | 'fed'; dexId?: 
   const handlePointerUp = (e: React.PointerEvent) => {
     if (!dragStartRef.current) return;
     try {
-      (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
+      if ((e.currentTarget as HTMLElement).hasPointerCapture?.(e.pointerId)) {
+        (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
+      }
     } catch {}
 
     if (hasDraggedRef.current) {
@@ -616,13 +625,33 @@ const CuteCompanionThought: React.FC<{ mood: 'wait' | 'magnet' | 'fed'; dexId?: 
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify({ x: snappedX, y: snappedY }));
       } catch {}
-    } else {
-      setIsDragging(false);
-      handleClick();
+
+      justDraggedRef.current = true;
+      if (justDraggedTimerRef.current) clearTimeout(justDraggedTimerRef.current);
+      justDraggedTimerRef.current = setTimeout(() => {
+        justDraggedRef.current = false;
+      }, 150);
     }
 
     dragStartRef.current = null;
     hasDraggedRef.current = false;
+  };
+
+  const handlePointerCancel = (e: React.PointerEvent) => {
+    try {
+      if ((e.currentTarget as HTMLElement).hasPointerCapture?.(e.pointerId)) {
+        (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
+      }
+    } catch {}
+    setIsDragging(false);
+    dragStartRef.current = null;
+    hasDraggedRef.current = false;
+  };
+
+  const handleBallClick = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (justDraggedRef.current) return;
+    handleClick();
   };
 
   const companionProps: CompanionRenderProps = {
@@ -656,7 +685,7 @@ const CuteCompanionThought: React.FC<{ mood: 'wait' | 'magnet' | 'fed'; dexId?: 
 
   return (
     <motion.div
-      className="fixed z-40 select-none touch-none"
+      className="fixed z-[45] select-none touch-none"
       animate={{ left: currentCoords.x, top: currentCoords.y }}
       transition={isDragging ? { duration: 0 } : SPRING_FLUID}
       style={{ left: currentCoords.x, top: currentCoords.y }}
@@ -667,7 +696,7 @@ const CuteCompanionThought: React.FC<{ mood: 'wait' | 'magnet' | 'fed'; dexId?: 
           <>
             <div 
               className="fixed inset-0 z-[120] cursor-default" 
-              onClick={() => setIsPopoverOpen(false)}
+              onPointerDown={() => setIsPopoverOpen(false)}
             />
 
             <motion.div
@@ -678,7 +707,7 @@ const CuteCompanionThought: React.FC<{ mood: 'wait' | 'magnet' | 'fed'; dexId?: 
               transition={SPRING_FLUID}
               className={`ios-glass absolute top-1/2 -translate-y-1/2 ${
                 isRightSide ? 'right-[60px]' : 'left-[60px]'
-              } w-[272px] rounded-[18px] px-3.5 py-3 z-[130] select-none flex flex-col shrink-0 text-left`}
+              } w-[260px] max-w-[calc(100vw-88px)] sm:w-[296px] rounded-[18px] px-3.5 py-3 z-[130] select-none flex flex-col shrink-0 text-left`}
               style={{
                 boxShadow: 'var(--shadow-sheet)'
               }}
@@ -851,10 +880,11 @@ const CuteCompanionThought: React.FC<{ mood: 'wait' | 'magnet' | 'fed'; dexId?: 
       <motion.button
         id="floating-companion-ball"
         type="button"
+        onClick={handleBallClick}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
-        onPointerCancel={handlePointerUp}
+        onPointerCancel={handlePointerCancel}
         onMouseEnter={handleMouseEnter}
         onMouseLeave={handleMouseLeave}
         animate={
@@ -881,7 +911,7 @@ const CuteCompanionThought: React.FC<{ mood: 'wait' | 'magnet' | 'fed'; dexId?: 
         }
         whileHover={{ scale: 1.08 }}
         whileTap={{ scale: 0.94 }}
-        className="relative w-[52px] h-[52px] rounded-full flex items-center justify-center cursor-grab active:cursor-grabbing outline-none focus:outline-none select-none group z-10 overflow-visible touch-none"
+        className="relative w-[52px] h-[52px] rounded-full flex items-center justify-center cursor-grab active:cursor-grabbing outline-none focus:outline-none select-none group z-[125] overflow-visible touch-none"
         style={buttonStyle}
         title={`${activeSkin.name} · 今日完成率 ${progressPercent}% (可按住拖拽定位，点击展开流转气泡)`}
       >
