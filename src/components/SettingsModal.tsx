@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
   X, 
@@ -22,16 +22,21 @@ import {
   Upload,
   ExternalLink,
   Trash2,
-  Compass
+  Compass,
+  Lock
 } from 'lucide-react';
 import { AppSettings, AiProviderType, GeminiModelId } from '../types';
 import { AuthUser } from '../utils/auth';
 import { playCherryCompletionChime } from './CherryClockModal';
 import { useActiveSkin, companionRegistry } from '../plugins/skins/SkinRegistry';
+import {
+  usePokemonUnlock,
+  RARITY_TIER_MAP,
+} from '../plugins/skins/pokemonUnlock';
 import { CherryIcon } from './CherryIcon';
 import { BACKDROP_VARIANTS, SHEET_VARIANTS, SPRING_SNAPPY } from '../design/motion';
 
-type SettingsTab = 'ai' | 'clock' | 'companion' | 'sync';
+export type SettingsTab = 'ai' | 'clock' | 'companion' | 'sync';
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -43,6 +48,9 @@ interface SettingsModalProps {
   currentUser?: AuthUser | null;
   onOpenAuth?: () => void;
   onOpenApiKeyUsage?: () => void;
+  initialTab?: SettingsTab;
+  onOpenStarterPicker?: () => void;
+  onShowToast?: (msg: string) => void;
 }
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
@@ -54,9 +62,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onTriggerCloudSync,
   currentUser,
   onOpenAuth,
-  onOpenApiKeyUsage
+  onOpenApiKeyUsage,
+  initialTab,
+  onOpenStarterPicker,
+  onShowToast
 }) => {
-  const [activeTab, setActiveTab] = useState<SettingsTab>('ai');
+  const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab || 'ai');
+
+  useEffect(() => {
+    if (isOpen && initialTab) {
+      setActiveTab(initialTab);
+    }
+  }, [isOpen, initialTab]);
   const [aiProvider, setAiProvider] = useState<AiProviderType>(settings.aiProvider || 'auto');
   const [geminiApiKey, setGeminiApiKey] = useState(settings.geminiApiKey || '');
   const [geminiModel, setGeminiModel] = useState<GeminiModelId>(
@@ -96,7 +113,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [importStatus, setImportStatus] = useState<string | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
 
-  const { activeSkinId, allSkins, setSkin } = useActiveSkin();
+  const { activeSkinId, allSkins, setSkin, isActiveSkinUnlocked } = useActiveSkin();
+  const { state: unlockState, isUnlocked, canUnlock, unlockPokemon } = usePokemonUnlock();
 
   if (!isOpen) return null;
 
@@ -698,11 +716,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           {activeTab === 'companion' && (
             <div className="space-y-3.5">
               {/* 头部说明卡片 */}
-              <div className="p-3.5 rounded-xl bg-[var(--chip-bg)] border border-[var(--chip-border)] space-y-2">
+              <div className="p-3.5 rounded-xl bg-[var(--chip-bg)] border border-[var(--chip-border)] space-y-2.5">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-main)]">
                     <Cat className="w-4 h-4 text-orange-400" />
-                    <span>浮窗伴侣形象与风格库</span>
+                    <span>浮窗伴侣图鉴与解锁库</span>
                   </div>
                   <button
                     type="button"
@@ -713,9 +731,53 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <span>{showCustomImport ? '收起导入面板' : '导入自定义 Lottie'}</span>
                   </button>
                 </div>
-                <p className="text-[11px] text-[var(--text-sub)] leading-relaxed">
-                  独立自选常驻界面右侧的动态桌面伴侣。内置 7 位「2D 宝可梦」平涂矢量伙伴（皮卡丘、初代御三家、伊布、可达鸭、波克比），同时支持导入「开源 Lottie」动效，全天候伴您专注待办。
-                </p>
+
+                {/* 初始伙伴温柔陪伴邀请横幅 */}
+                {unlockState.initialFreeChance > 0 && (
+                  <div className="p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <svg viewBox="0 0 20 20" className="w-4 h-4 shrink-0 rounded-full overflow-hidden border border-slate-900/20">
+                        <path d="M 0 10 A 10 10 0 0 1 20 10 Z" fill="#EF4444" />
+                        <path d="M 0 10 A 10 10 0 0 0 20 10 Z" fill="#F8FAFC" />
+                        <rect x="0" y="9" width="20" height="2" fill="#1E293B" />
+                        <circle cx="10" cy="10" r="3.2" fill="#1E293B" />
+                        <circle cx="10" cy="10" r="1.9" fill="#F8FAFC" />
+                      </svg>
+                      <span className="text-[11px] font-medium text-[var(--text-main)]">
+                        选一只初始宝可梦伙伴，陪你开启温柔专注时光
+                      </span>
+                    </div>
+                    {onOpenStarterPicker && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClose();
+                          onOpenStarterPicker();
+                        }}
+                        className="px-2.5 py-1 rounded-lg text-[11px] font-semibold text-white bg-emerald-500 hover:bg-emerald-600 transition-all active:scale-95 cursor-pointer shrink-0"
+                      >
+                        挑选伙伴
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {/* 本轮任务与专注进度统计 */}
+                <div className="p-2.5 rounded-xl bg-[var(--bg-card)]/80 border border-[var(--border-hairline)]">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div className="flex items-center gap-3 text-[11px] tabular-nums">
+                      <span className="text-[var(--text-sub)]">
+                        本轮完成任务：<strong className="text-[var(--accent-emerald)] font-semibold">{unlockState.currentTasks}</strong>
+                      </span>
+                      <span className="text-[var(--text-sub)]">
+                        本轮完成专注：<strong className="text-[var(--accent-cherry)] font-semibold">{unlockState.currentFocus}</strong>
+                      </span>
+                    </div>
+                    <span className="text-[10px] text-[var(--text-faint)] tabular-nums">
+                      累计 {unlockState.totalTasks} 任务 · {unlockState.totalFocus} 专注
+                    </span>
+                  </div>
+                </div>
               </div>
 
               {/* 自定义 Lottie 导入与挑选推荐面板 */}
@@ -888,7 +950,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 )}
               </AnimatePresence>
 
-              {/* 风格标签筛选栏 */}
+              {/* 风格筛选栏 */}
               <div className="flex items-center gap-1.5 p-1 bg-[var(--chip-bg)]/40 rounded-xl border-[0.5px] border-[var(--border-hairline)] overflow-x-auto">
                 <button
                   type="button"
@@ -937,27 +999,59 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 {allSkins
                   .filter(theme => styleFilter === 'all' || theme.styleTag === styleFilter)
                   .map((theme) => {
-                    const isSelected = activeSkinId === theme.id;
+                    const isPokemon = theme.styleTag === 'pokemon';
+                    const isComingSoon = Boolean(theme.comingSoon);
+                    const unlocked = isUnlocked(theme);
+                    const isSelected = isActiveSkinUnlocked && activeSkinId === theme.id && unlocked;
                     const accentColor = theme.accentColor || 'var(--accent-cherry)';
                     const isCustom = theme.id.startsWith('custom-');
                     const IconPreview = theme.IconPreview;
+                    const tierSpec = isPokemon ? RARITY_TIER_MAP[theme.rarityTier || 'common'] : null;
+                    const unlockCheck = isPokemon && !unlocked && !isComingSoon ? canUnlock(theme) : null;
+
+                    const handleCardAction = () => {
+                      if (isComingSoon) {
+                        onShowToast?.(`「${theme.name}」即将到来，敬请期待`);
+                        return;
+                      }
+                      if (!unlocked) {
+                        if (unlockCheck?.allowed) {
+                          const res = unlockPokemon(theme);
+                          if (res.ok) {
+                            setSkin(theme.id);
+                            playCherryCompletionChime();
+                            onShowToast?.(
+                              res.usedInitialGift
+                                ? `已邀请初始宝可梦「${theme.name}」陪你同行！`
+                                : `已解锁「${theme.name}」并设为当前伴侣（本轮解锁计数已清零）`
+                            );
+                          }
+                        } else if (unlockCheck?.reason) {
+                          onShowToast?.(unlockCheck.reason);
+                        }
+                        return;
+                      }
+                      setSkin(theme.id);
+                    };
 
                     return (
                       <div
                         key={theme.id}
                         role="button"
                         tabIndex={0}
-                        onClick={() => setSkin(theme.id)}
+                        onClick={handleCardAction}
                         onKeyDown={(e) => {
                           if (e.key === 'Enter' || e.key === ' ') {
                             e.preventDefault();
-                            setSkin(theme.id);
+                            handleCardAction();
                           }
                         }}
-                        className={`p-3 rounded-[14px] border-[0.5px] transition-all cursor-pointer flex items-start gap-3 relative overflow-hidden select-none ${
-                          isSelected
-                            ? 'bg-[var(--bg-card)] shadow-[var(--shadow-card)]'
-                            : 'bg-[var(--bg-card)]/60 border-[var(--border-hairline)] hover:border-[var(--border-hover)] opacity-85 hover:opacity-100'
+                        className={`p-3 rounded-[14px] border-[0.5px] transition-all flex items-start gap-3 relative overflow-hidden select-none ${
+                          isComingSoon
+                            ? 'bg-[var(--bg-card)]/40 border-[var(--border-hairline)] opacity-75 cursor-not-allowed'
+                            : isSelected
+                            ? 'bg-[var(--bg-card)] shadow-[var(--shadow-card)] cursor-pointer'
+                            : 'bg-[var(--bg-card)]/60 border-[var(--border-hairline)] hover:border-[var(--border-hover)] opacity-90 hover:opacity-100 cursor-pointer'
                         }`}
                         style={{
                           borderColor: isSelected ? accentColor : undefined,
@@ -965,7 +1059,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         }}
                       >
                         <div 
-                          className="w-11 h-11 rounded-xl bg-[var(--chip-bg)] border-[0.5px] border-[var(--border-hairline)] shrink-0 flex items-center justify-center select-none text-[var(--text-main)]"
+                          className={`w-11 h-11 rounded-xl bg-[var(--chip-bg)] border-[0.5px] border-[var(--border-hairline)] shrink-0 flex items-center justify-center select-none text-[var(--text-main)] relative ${
+                            !unlocked && !isComingSoon && !unlockCheck?.allowed ? 'grayscale-[45%] opacity-80' : ''
+                          }`}
                           style={{
                             boxShadow: isSelected ? `0 2px 8px ${accentColor}20` : undefined
                           }}
@@ -977,10 +1073,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           ) : (
                             <Cat className="w-5 h-5" strokeWidth={1.65} style={{ color: accentColor }} />
                           )}
+                          {isPokemon && !unlocked && !isComingSoon && (
+                            <span className="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-[var(--bg-main)] border border-[var(--border-hairline)] flex items-center justify-center">
+                              <Lock className="w-2.5 h-2.5 text-[var(--text-sub)]" />
+                            </span>
+                          )}
                         </div>
                         <div className="flex-1 min-w-0">
-                          <div className="flex items-center justify-between">
-                            <span className="text-xs font-semibold text-[var(--text-main)] flex items-center gap-1.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-semibold text-[var(--text-main)] flex items-center gap-1.5 flex-wrap">
                               <span>{theme.name}</span>
                               {theme.badge && (
                                 <span 
@@ -994,6 +1095,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                   {theme.badge}
                                 </span>
                               )}
+                              {isComingSoon && (
+                                <span className="text-[9px] px-1.5 py-0.2 rounded-full bg-amber-500/15 text-amber-400 border border-amber-500/35 font-medium">
+                                  即将到来
+                                </span>
+                              )}
                               {isSelected && (
                                 <CheckCircle2 
                                   className="w-3.5 h-3.5" 
@@ -1001,10 +1107,24 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                 />
                               )}
                             </span>
-                            <div className="flex items-center gap-1">
-                              <span className="text-[10px] text-[var(--text-faint)] font-mono">
-                                {theme.author || 'CherryTodo'}
-                              </span>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              {isPokemon && !unlocked && !isComingSoon && unlockCheck?.allowed ? (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleCardAction();
+                                  }}
+                                  className="px-2.5 py-1 rounded-lg text-[10.5px] font-semibold text-white shadow-sm transition-all active:scale-95 cursor-pointer"
+                                  style={{ backgroundColor: tierSpec?.accentColor || '#10B981' }}
+                                >
+                                  {unlockCheck.usesInitialGift ? '选择陪伴' : '立即解锁'}
+                                </button>
+                              ) : (
+                                <span className="text-[10px] text-[var(--text-faint)] font-mono">
+                                  {theme.author || 'CherryTodo'}
+                                </span>
+                              )}
                               {isCustom && (
                                 <button
                                   type="button"
@@ -1028,6 +1148,24 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           <p className="text-[11px] text-[var(--text-sub)] mt-1 line-clamp-2 leading-relaxed">
                             {theme.description}
                           </p>
+                          {/* 未解锁或即将到来的梯度提示 */}
+                          {isPokemon && tierSpec && !unlocked && !isComingSoon && (
+                            <div className="mt-1.5 flex items-center gap-2 text-[10px] text-[var(--text-faint)] tabular-nums">
+                              {unlockCheck?.usesInitialGift ? (
+                                <span className="text-[var(--accent-emerald)] font-medium">
+                                  可立即邀请这位初始伙伴同行
+                                </span>
+                              ) : unlockCheck?.allowed ? (
+                                <span className="text-[var(--accent-emerald)] font-medium">
+                                  已满足条件（{tierSpec.requiredTasks} 任务 + {tierSpec.requiredFocus} 专注），点击即可解锁并清零本轮计数
+                                </span>
+                              ) : (
+                                <span>
+                                  进度：任务 {Math.min(unlockState.currentTasks, tierSpec.requiredTasks)}/{tierSpec.requiredTasks} · 专注 {Math.min(unlockState.currentFocus, tierSpec.requiredFocus)}/{tierSpec.requiredFocus}
+                                </span>
+                              )}
+                            </div>
+                          )}
                         </div>
                       </div>
                     );

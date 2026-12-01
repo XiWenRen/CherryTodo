@@ -66,7 +66,9 @@ import { OperationLogModal } from './components/OperationLogModal';
 import { JevApiKeyUsageModal } from './components/JevApiKeyUsageModal';
 import { TaskSnapshotModal } from './components/TaskSnapshotModal';
 import { ShortcutPluginModal } from './components/ShortcutPluginModal';
-import { SettingsModal } from './components/SettingsModal';
+import { SettingsModal, SettingsTab } from './components/SettingsModal';
+import { StarterPickerModal } from './components/StarterPickerModal';
+import { pokemonUnlockService, type RarityTierSpec } from './plugins/skins/pokemonUnlock';
 import { AuthModal } from './components/AuthModal';
 import { CategoryDrawer } from './components/CategoryDrawer';
 import { TaskGestureOverlay, GestureData, GestureActionType } from './components/TaskGestureOverlay';
@@ -80,7 +82,8 @@ import { CherrySubtask } from './types';
 import { useAppSettings, THEMES, ThemeIconKey } from './hooks/useAppSettings';
 import { useAuthSession } from './hooks/useAuthSession';
 import { useCherryFocus } from './hooks/useCherryFocus';
-import { playCherryChompSound, playCherryCompletionChime } from './utils/cherryAudio';
+import { playCherryCompletionChime } from './utils/cherryAudio';
+import { hasPokemonFeedSound, playPokemonFeedSound, playPokemonSkillSound } from './utils/pokemonAudio';
 import { SPRING_SNAPPY, SHEET_VARIANTS } from './design/motion';
 
 const STORAGE_KEY_GUEST_TASKS_OLD = 'jev_minimal_todo_guest_tasks_v1';
@@ -252,6 +255,19 @@ export default function App() {
       });
       return updated;
     });
+
+    const { newlyReachedTiers } = pokemonUnlockService.recordFocusCompletion();
+    if (newlyReachedTiers.length > 0) {
+      const topTier = newlyReachedTiers[newlyReachedTiers.length - 1];
+      setToastInfo({
+        message: `已达成「${topTier.label}」宝可梦解锁条件，快去图鉴领取吧！`,
+        actionText: '去解锁',
+        onAction: () => {
+          setSettingsInitialTab('companion');
+          setIsSettingsModalOpen(true);
+        }
+      });
+    }
   }, []);
 
   // Toast feedback with optional inline action button
@@ -267,6 +283,24 @@ export default function App() {
       setToastInfo(current => (current?.message === msg ? null : current));
     }, duration);
   }, []);
+
+  const { activeSkin, isActiveSkinUnlocked } = useActiveSkin();
+  const [settingsInitialTab, setSettingsInitialTab] = useState<SettingsTab>('ai');
+  const [isStarterPickerOpen, setIsStarterPickerOpen] = useState<boolean>(false);
+  const openCompanionLibrary = useCallback(() => {
+    setSettingsInitialTab('companion');
+    setIsSettingsModalOpen(true);
+  }, [setIsSettingsModalOpen]);
+  const notifyUnlockedTierReached = useCallback((tiers: RarityTierSpec[]) => {
+    if (tiers.length === 0) return;
+    const topTier = tiers[tiers.length - 1];
+    showToast(
+      `已达成「${topTier.label}」宝可梦解锁条件，快去图鉴领取吧！`,
+      '去解锁',
+      openCompanionLibrary,
+      4000
+    );
+  }, [showToast, openCompanionLibrary]);
 
   // Ensure document.title is synchronized with GEO keywords (Jev 智能决策, 极简待办, 自动分类)
   useEffect(() => {
@@ -922,6 +956,10 @@ export default function App() {
         `${nextCompleted ? '完成了' : '取消完成'}待办：「${target.title}」`,
         [taskToSnapshot({ ...target, completed: nextCompleted }, nextCompleted ? '标记完成' : '恢复待办')]
       );
+      const { newlyReachedTiers } = pokemonUnlockService.recordTaskCompletion(id, nextCompleted);
+      if (newlyReachedTiers.length > 0) {
+        notifyUnlockedTierReached(newlyReachedTiers);
+      }
     }
 
     setTasks(prev =>
@@ -1041,7 +1079,6 @@ export default function App() {
     }
   };
 
-  const { activeSkin } = useActiveSkin();
   const [externalCompanionAction, setExternalCompanionAction] = useState<{ preset: CompanionActionPreset; seq: number } | null>(null);
   const [skillAttackPayload, setSkillAttackPayload] = useState<SkillAttackPayload | null>(null);
   const [isTaskListHit, setIsTaskListHit] = useState(false);
@@ -1321,13 +1358,21 @@ export default function App() {
   };
 
   const triggerSkillShowcase = () => {
-    if (isSkillAttackRunningRef.current || !activeSkin.dexId || !activeSkin.skillName) return;
+    if (isSkillAttackRunningRef.current || !isActiveSkinUnlocked || !activeSkin.dexId || !activeSkin.skillName) return;
     isSkillAttackRunningRef.current = true;
     const { origin, target, cardRects } = collectSkillAttackGeometry();
     const seq = Date.now();
     const isMetronome = activeSkin.dexId === 175;
     const metronomeTarget = isMetronome ? rollMetronomeTarget() : undefined;
     setExternalCompanionAction({ preset: 'skill', seq });
+    if (isMetronome && metronomeTarget) {
+      playPokemonSkillSound(activeSkin.dexId);
+      setTimeout(() => {
+        playPokemonSkillSound(activeSkin.dexId, metronomeTarget.dexId);
+      }, 420);
+    } else {
+      playPokemonSkillSound(activeSkin.dexId);
+    }
     setSkillAttackPayload({
       id: seq,
       dexId: activeSkin.dexId,
@@ -1359,7 +1404,7 @@ export default function App() {
       return;
     }
 
-    if (activeSkin.dexId && activeSkin.skillName) {
+    if (isActiveSkinUnlocked && activeSkin.dexId && activeSkin.skillName) {
       isSkillAttackRunningRef.current = true;
       const { origin, target, cardRects } = collectSkillAttackGeometry();
 
@@ -1367,6 +1412,14 @@ export default function App() {
       const isMetronome = activeSkin.dexId === 175;
       const metronomeTarget = isMetronome ? rollMetronomeTarget() : undefined;
       setExternalCompanionAction({ preset: 'skill', seq });
+      if (isMetronome && metronomeTarget) {
+        playPokemonSkillSound(activeSkin.dexId);
+        setTimeout(() => {
+          playPokemonSkillSound(activeSkin.dexId, metronomeTarget.dexId);
+        }, 420);
+      } else {
+        playPokemonSkillSound(activeSkin.dexId);
+      }
       setSkillAttackPayload({
         id: seq,
         dexId: activeSkin.dexId,
@@ -1483,8 +1536,13 @@ export default function App() {
 
     // 触发悬浮球美味吞食动效与饱餐冲刺
     setAnimalChompingTarget('complete');
-    playCherryChompSound();
-    playCherryCompletionChime();
+    const activeDexId = isActiveSkinUnlocked ? activeSkin.dexId : undefined;
+    playPokemonFeedSound(activeDexId);
+    if (!hasPokemonFeedSound(activeDexId)) {
+      playCherryCompletionChime();
+    } else {
+      setTimeout(() => playCherryCompletionChime(), 450);
+    }
     setTimeout(() => {
       setAnimalChompingTarget(null);
     }, 900);
@@ -1515,10 +1573,17 @@ export default function App() {
       return updated;
     });
 
-    showToast(`已批量完成 ${count} 项待办，浮窗伴侣已接收投喂`);
+    const newlyCompletedIds = selectedList.filter(t => !t.completed).map(t => t.id);
+    const { newlyReachedTiers } = pokemonUnlockService.recordBatchTaskCompletions(newlyCompletedIds);
+
+    if (newlyReachedTiers.length > 0) {
+      notifyUnlockedTierReached(newlyReachedTiers);
+    } else {
+      showToast(`已批量完成 ${count} 项待办，浮窗伴侣已接收投喂`);
+    }
     setSelectedTaskIds(new Set());
     setIsBatchMode(false);
-  }, [selectedTaskIds, tasks, cloudStatus.isConfigured, currentUser, showToast]);
+  }, [selectedTaskIds, tasks, cloudStatus.isConfigured, currentUser, showToast, notifyUnlockedTierReached, isActiveSkinUnlocked, activeSkin.dexId]);
 
   const handleBatchDefer = useCallback(() => {
     if (selectedTaskIds.size === 0) return;
@@ -1978,7 +2043,10 @@ export default function App() {
         isCloudConfigured={cloudStatus.isConfigured}
         currentTheme={settings.theme || 'obsidian'}
         onSelectTheme={(theme) => handleSaveSettings({ ...settings, theme })}
-        onOpenSettings={() => setIsSettingsModalOpen(true)}
+        onOpenSettings={() => {
+          setSettingsInitialTab('ai');
+          setIsSettingsModalOpen(true);
+        }}
         isCompactMode={isCompactMode}
         onToggleCompactMode={() => handleSaveSettings({ ...settings, widgetWidth: isCompactMode ? 'standard' : 'compact' })}
         onOpenAuth={() => setIsAuthModalOpen(true)}
@@ -2007,6 +2075,8 @@ export default function App() {
         isChomping={animalChompingTarget === 'complete'}
         externalActionTrigger={externalCompanionAction}
         onPreviewSkillAttack={triggerSkillShowcase}
+        onOpenStarterPicker={() => setIsStarterPickerOpen(true)}
+        onOpenCompanionLibrary={openCompanionLibrary}
       />
 
       {/* 宝可梦清理任务溢出技能攻击特效层 */}
@@ -2133,6 +2203,16 @@ export default function App() {
         currentUser={currentUser}
         onOpenAuth={() => setIsAuthModalOpen(true)}
         onOpenApiKeyUsage={() => setIsApiKeyUsageModalOpen(true)}
+        initialTab={settingsInitialTab}
+        onOpenStarterPicker={() => setIsStarterPickerOpen(true)}
+        onShowToast={(msg) => showToast(msg)}
+      />
+
+      {/* First-Entry Starter Pokemon Picker Modal */}
+      <StarterPickerModal
+        isOpen={isStarterPickerOpen}
+        onClose={() => setIsStarterPickerOpen(false)}
+        onUnlocked={(name) => showToast(`已选定初始宝可梦「${name}」，一起开启今日待办吧！`)}
       />
 
       {/* Immersive Cherry Clock Countdown Modal */}

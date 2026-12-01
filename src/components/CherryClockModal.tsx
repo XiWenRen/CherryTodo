@@ -72,7 +72,7 @@ export const CherryClockModal: React.FC<CherryClockModalProps> = ({
   const [isRunning, setIsRunning] = useState<boolean>(true);
   const [showExitConfirm, setShowExitConfirm] = useState<boolean>(false);
 
-  const { activeSkin } = useActiveSkin();
+  const { activeSkin, isActiveSkinUnlocked } = useActiveSkin();
 
   const timerRef = useRef<NodeJS.Timeout | null>(null);
   const endTimeRef = useRef<number>(0);
@@ -424,7 +424,12 @@ export const CherryClockModal: React.FC<CherryClockModalProps> = ({
 
             {/* 伴侣大舞台组件容器 (220px) */}
             <div className="relative w-[220px] h-[220px] flex items-center justify-center">
-              {CompanionStageComponent ? (
+              {!isActiveSkinUnlocked ? (
+                <div className="flex flex-col items-center justify-center gap-2 text-center">
+                  <CherryIcon size={84} />
+                  <span className="text-xs text-[var(--text-sub)]">完成本轮专注可积累宝可梦解锁进度</span>
+                </div>
+              ) : CompanionStageComponent ? (
                 <CompanionStageComponent {...companionProps} />
               ) : (
                 <CompanionFallbackComponent {...companionProps} />
