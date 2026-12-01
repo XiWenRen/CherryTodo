@@ -33,15 +33,30 @@ function formatDayLabel(target: Date, now: Date): string {
   return `${target.getFullYear()}-${pad2(target.getMonth() + 1)}-${pad2(target.getDate())}`;
 }
 
-function parseYmd(dateStr?: string): { y: number; m: number; d: number } | null {
+function parseYmd(dateStr?: string, now?: Date): { y: number; m: number; d: number } | null {
   if (!dateStr) return null;
-  const match = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(dateStr.trim());
-  if (!match) return null;
-  const y = parseInt(match[1], 10);
-  const m = parseInt(match[2], 10);
-  const d = parseInt(match[3], 10);
-  if (m < 1 || m > 12 || d < 1 || d > 31) return null;
-  return { y, m, d };
+  const trimmed = dateStr.trim();
+  const match = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(trimmed);
+  if (match) {
+    const y = parseInt(match[1], 10);
+    const m = parseInt(match[2], 10);
+    const d = parseInt(match[3], 10);
+    if (m >= 1 && m <= 12 && d >= 1 && d <= 31) return { y, m, d };
+    return null;
+  }
+  // Defensive fallback if an LLM outputs Chinese relative day tokens in `date`
+  if (now) {
+    let offsetDays: number | null = null;
+    if (/^(今天|今日)$/.test(trimmed)) offsetDays = 0;
+    else if (/^(明天|明日)$/.test(trimmed)) offsetDays = 1;
+    else if (/^后天$/.test(trimmed)) offsetDays = 2;
+    else if (/^大后天$/.test(trimmed)) offsetDays = 3;
+    if (offsetDays !== null) {
+      const target = new Date(now.getFullYear(), now.getMonth(), now.getDate() + offsetDays);
+      return { y: target.getFullYear(), m: target.getMonth() + 1, d: target.getDate() };
+    }
+  }
+  return null;
 }
 
 function parseHm(timeStr?: string): { h: number; min: number } | null {
@@ -54,13 +69,41 @@ function parseHm(timeStr?: string): { h: number; min: number } | null {
   return { h, min };
 }
 
+const EXPLICIT_CLOCK_TIME_REGEX = /(\d{1,2}[:：]\d{2}|\d{1,2}\s*点|[一二两三四五六七八九十]+点)/;
+
+function isSameCalendarDay(a: Date, b: Date): boolean {
+  return (
+    a.getFullYear() === b.getFullYear() &&
+    a.getMonth() === b.getMonth() &&
+    a.getDate() === b.getDate()
+  );
+}
+
+function pickEndOfDayTime(now: Date, isToday: boolean): { h: number; min: number; sec: number } {
+  if (!isToday) {
+    return { h: 18, min: 0, sec: 0 };
+  }
+  const nowMin = now.getHours() * 60 + now.getMinutes();
+  if (nowMin < 17 * 60 + 30) {
+    return { h: 18, min: 0, sec: 0 };
+  }
+  if (nowMin < 21 * 60 + 30) {
+    return { h: 22, min: 0, sec: 0 };
+  }
+  return { h: 23, min: 59, sec: 59 };
+}
+
 function pickConflictFreeHour(
   preferredPeriod: StructuredTemporalIntent['preferredPeriod'],
   targetHourCriteria: Record<string, string>,
   referenceDate: Date,
   isToday: boolean
-): { h: number; min: number } {
-  const periodRanges: Record<NonNullable<StructuredTemporalIntent['preferredPeriod']>, number[]> = {
+): { h: number; min: number; sec: number } {
+  if (preferredPeriod === 'end_of_day') {
+    return pickEndOfDayTime(referenceDate, isToday);
+  }
+
+  const periodRanges: Record<'morning' | 'noon' | 'afternoon' | 'evening' | 'any', number[]> = {
     morning: [9, 10, 11, 8],
     noon: [12, 13],
     afternoon: [14, 15, 16, 17],
@@ -68,35 +111,75 @@ function pickConflictFreeHour(
     any: [10, 14, 15, 16, 11, 9, 17, 19, 20, 21]
   };
 
-  const candidates = periodRanges[preferredPeriod || 'any'] || periodRanges.any;
+  const periodKey: 'morning' | 'noon' | 'afternoon' | 'evening' | 'any' =
+    preferredPeriod && preferredPeriod in periodRanges
+      ? (preferredPeriod as 'morning' | 'noon' | 'afternoon' | 'evening' | 'any')
+      : 'any';
+  const candidates = periodRanges[periodKey];
 
   if (isToday) {
-    // 1. Prefer an explicit free window matching the preferred period
+    const minAllowedMs = referenceDate.getTime() + 30 * 60_000;
+    const isSlotStrictlyAfterThreshold = (hour: number, min = 0): boolean => {
+      const slot = new Date(
+        referenceDate.getFullYear(),
+        referenceDate.getMonth(),
+        referenceDate.getDate(),
+        hour,
+        min,
+        0,
+        0
+      );
+      return slot.getTime() > minAllowedMs;
+    };
+
+    // 1. Prefer an explicit free window matching the preferred period and strictly > now + 30min
     for (const hour of candidates) {
+      if (!isSlotStrictlyAfterThreshold(hour, 0)) continue;
       const key = `${pad2(hour)}:00`;
       const desc = targetHourCriteria[key] || '';
       if (desc.includes('空闲') || desc.includes('强烈推荐')) {
-        return { h: hour, min: 0 };
+        return { h: hour, min: 0, sec: 0 };
       }
     }
-    // 2. Fallback to any free window later today
+
+    // 2. Roll forward to any subsequent free window today strictly > now + 30min
     for (const [key, desc] of Object.entries(targetHourCriteria)) {
       if (key.includes(':') && (desc.includes('空闲') || desc.includes('强烈推荐'))) {
         const parsed = parseHm(key);
-        if (parsed) return parsed;
+        if (parsed && isSlotStrictlyAfterThreshold(parsed.h, parsed.min)) {
+          return { h: parsed.h, min: parsed.min, sec: 0 };
+        }
       }
     }
-    // 3. Fallback to next hour if today is packed
-    const nextH = Math.min(22, referenceDate.getHours() + 1);
-    return { h: nextH, min: 0 };
+
+    // 3. Fallback to 22:00 if still > now + 30min, otherwise 23:59
+    if (isSlotStrictlyAfterThreshold(22, 0)) {
+      return { h: 22, min: 0, sec: 0 };
+    }
+    return { h: 23, min: 59, sec: 59 };
   }
 
-  // Future day: use canonical start hour for the preferred period
-  if (preferredPeriod === 'morning') return { h: 9, min: 30 };
-  if (preferredPeriod === 'noon') return { h: 12, min: 0 };
-  if (preferredPeriod === 'afternoon') return { h: 14, min: 0 };
-  if (preferredPeriod === 'evening') return { h: 19, min: 30 };
-  return { h: 10, min: 0 };
+  // Future day: prefer a conflict-free slot on that day within preferredPeriod
+  for (const hour of candidates) {
+    const key = `${pad2(hour)}:00`;
+    const desc = targetHourCriteria[key] || '';
+    if (desc.includes('空闲') || desc.includes('强烈推荐')) {
+      return { h: hour, min: 0, sec: 0 };
+    }
+  }
+  for (const [key, desc] of Object.entries(targetHourCriteria)) {
+    if (key.includes(':') && (desc.includes('空闲') || desc.includes('强烈推荐'))) {
+      const parsed = parseHm(key);
+      if (parsed) return { h: parsed.h, min: parsed.min, sec: 0 };
+    }
+  }
+
+  // Canonical start hour fallback for future day
+  if (preferredPeriod === 'morning') return { h: 9, min: 30, sec: 0 };
+  if (preferredPeriod === 'noon') return { h: 12, min: 0, sec: 0 };
+  if (preferredPeriod === 'afternoon') return { h: 14, min: 0, sec: 0 };
+  if (preferredPeriod === 'evening') return { h: 19, min: 30, sec: 0 };
+  return { h: 10, min: 0, sec: 0 };
 }
 
 function computeCalibratedUrgencyScore(
@@ -144,13 +227,14 @@ export function solveTemporalAndSchedule(
   category: string,
   urgencyLevel: number,
   referenceDate: Date = new Date(),
-  existingSchedule?: ScheduledTaskSummary[]
+  existingSchedule?: ScheduledTaskSummary[],
+  rawText: string = ''
 ): SolvedTemporalResult {
   const now = referenceDate instanceof Date && !isNaN(referenceDate.getTime())
     ? new Date(referenceDate.getTime())
     : new Date();
 
-  const intent: StructuredTemporalIntent = temporal || { mode: 'none' };
+  let intent: StructuredTemporalIntent = temporal ? { ...temporal } : { mode: 'none' };
 
   // 1. Fuzzy long-term planning
   if (intent.mode === 'fuzzy_long_term') {
@@ -180,7 +264,7 @@ export function solveTemporalAndSchedule(
 
   // 3. Exact date + time (or time range)
   if (intent.mode === 'exact_datetime') {
-    const ymd = parseYmd(intent.date) || {
+    const ymd = parseYmd(intent.date, now) || {
       y: now.getFullYear(),
       m: now.getMonth() + 1,
       d: now.getDate()
@@ -188,77 +272,106 @@ export function solveTemporalAndSchedule(
     const hmStart = parseHm(intent.startTime);
     if (hmStart) {
       const startDate = new Date(ymd.y, ymd.m - 1, ymd.d, hmStart.h, hmStart.min, 0, 0);
-      // If no explicit date was supplied and the time today has already passed, roll to tomorrow
-      if (!intent.date && startDate.getTime() < now.getTime()) {
-        startDate.setDate(startDate.getDate() + 1);
-      }
 
-      let durationMinutes = intent.estimatedMinutes;
-      let timeLabel = `${pad2(startDate.getHours())}:${pad2(startDate.getMinutes())}`;
+      // Guardrail: prevent LLM from copying current clock time or hallucinating a past clock time today when user gave no explicit clock time
+      const isHallucinatedTodayTime =
+        isSameCalendarDay(startDate, now) &&
+        (Math.abs(startDate.getTime() - now.getTime()) <= 5 * 60_000 || startDate.getTime() <= now.getTime());
+      const hasExplicitClockInText = rawText ? EXPLICIT_CLOCK_TIME_REGEX.test(rawText) : false;
 
-      const hmEnd = parseHm(intent.endTime);
-      if (hmEnd) {
-        const endDate = new Date(
-          startDate.getFullYear(),
-          startDate.getMonth(),
-          startDate.getDate(),
-          hmEnd.h,
-          hmEnd.min,
-          0,
-          0
-        );
-        if (endDate.getTime() <= startDate.getTime()) {
-          endDate.setDate(endDate.getDate() + 1);
+      if (isHallucinatedTodayTime && !hasExplicitClockInText) {
+        intent = {
+          ...intent,
+          mode: 'exact_date_only',
+          date: `${ymd.y}-${pad2(ymd.m)}-${pad2(ymd.d)}`,
+          startTime: undefined,
+          endTime: undefined,
+          preferredPeriod: 'end_of_day'
+        };
+      } else {
+        // If no explicit date was supplied and the time today has already passed, roll to tomorrow
+        if (!intent.date && startDate.getTime() < now.getTime()) {
+          startDate.setDate(startDate.getDate() + 1);
         }
-        durationMinutes = Math.max(15, Math.round((endDate.getTime() - startDate.getTime()) / 60_000));
-        timeLabel = `${timeLabel}-${pad2(endDate.getHours())}:${pad2(endDate.getMinutes())}`;
+
+        let durationMinutes = intent.estimatedMinutes;
+        let timeLabel = `${pad2(startDate.getHours())}:${pad2(startDate.getMinutes())}`;
+
+        const hmEnd = parseHm(intent.endTime);
+        if (hmEnd) {
+          const endDate = new Date(
+            startDate.getFullYear(),
+            startDate.getMonth(),
+            startDate.getDate(),
+            hmEnd.h,
+            hmEnd.min,
+            0,
+            0
+          );
+          if (endDate.getTime() <= startDate.getTime()) {
+            endDate.setDate(endDate.getDate() + 1);
+          }
+          durationMinutes = Math.max(15, Math.round((endDate.getTime() - startDate.getTime()) / 60_000));
+          timeLabel = `${timeLabel}-${pad2(endDate.getHours())}:${pad2(endDate.getMinutes())}`;
+        }
+
+        const y = startDate.getFullYear();
+        const m = pad2(startDate.getMonth() + 1);
+        const d = pad2(startDate.getDate());
+        const hh = pad2(startDate.getHours());
+        const mm = pad2(startDate.getMinutes());
+        const dueTimestamp = startDate.getTime();
+
+        return {
+          dueDate: `${formatDayLabel(startDate, now)} ${timeLabel}`,
+          dueDateIso: `${y}-${m}-${d}T${hh}:${mm}:00`,
+          dueTimestamp,
+          durationMinutes,
+          urgencyScore: computeCalibratedUrgencyScore(urgencyLevel, category, dueTimestamp, now)
+        };
       }
-
-      const y = startDate.getFullYear();
-      const m = pad2(startDate.getMonth() + 1);
-      const d = pad2(startDate.getDate());
-      const hh = pad2(startDate.getHours());
-      const mm = pad2(startDate.getMinutes());
-      const dueTimestamp = startDate.getTime();
-
-      return {
-        dueDate: `${formatDayLabel(startDate, now)} ${timeLabel}`,
-        dueDateIso: `${y}-${m}-${d}T${hh}:${mm}:00`,
-        dueTimestamp,
-        durationMinutes,
-        urgencyScore: computeCalibratedUrgencyScore(urgencyLevel, category, dueTimestamp, now)
-      };
     }
   }
 
-  // 4. Exact date without clock time, OR immediate task needing conflict-free slot today
+  // 4. Exact date without clock time, OR immediate task needing a sensible today deadline
   const shouldAutoScheduleToday = intent.mode === 'none' && category === '即刻完成';
   if (intent.mode === 'exact_date_only' || shouldAutoScheduleToday) {
-    const ymd = parseYmd(intent.date) || {
+    const ymd = parseYmd(intent.date, now) || {
       y: now.getFullYear(),
       m: now.getMonth() + 1,
       d: now.getDate()
     };
     const targetDay = new Date(ymd.y, ymd.m - 1, ymd.d, 0, 0, 0, 0);
-    const isToday =
-      targetDay.getFullYear() === now.getFullYear() &&
-      targetDay.getMonth() === now.getMonth() &&
-      targetDay.getDate() === now.getDate();
+    const isToday = isSameCalendarDay(targetDay, now);
+
+    // Immediate task with no explicit time uses sensible end-of-day deadline (18:00 / 22:00 / 23:59)
+    const effectivePeriod: StructuredTemporalIntent['preferredPeriod'] = shouldAutoScheduleToday
+      ? 'end_of_day'
+      : intent.preferredPeriod;
+
+    const scheduleRefDate = isToday
+      ? now
+      : new Date(ymd.y, ymd.m - 1, ymd.d, 8, 0, 0, 0);
 
     const { targetHourCriteria, freeWindowSummary } = buildScheduleContextAndHourCriteria(
       existingSchedule,
       '',
-      now
+      scheduleRefDate
     );
 
-    const chosen = pickConflictFreeHour(intent.preferredPeriod, targetHourCriteria, now, isToday);
-    targetDay.setHours(chosen.h, chosen.min, 0, 0);
+    const chosen = pickConflictFreeHour(effectivePeriod, targetHourCriteria, now, isToday);
+    targetDay.setHours(chosen.h, chosen.min, chosen.sec, 0);
+
+    // Extra guarantee: if scheduled for today, ensure timestamp is strictly > now
+    if (isToday && targetDay.getTime() <= now.getTime()) {
+      targetDay.setHours(23, 59, 59, 0);
+    }
 
     const y = targetDay.getFullYear();
     const m = pad2(targetDay.getMonth() + 1);
     const d = pad2(targetDay.getDate());
-    const hh = pad2(chosen.h);
-    const mm = pad2(chosen.min);
+    const hh = pad2(targetDay.getHours());
+    const mm = pad2(targetDay.getMinutes());
     const dueTimestamp = targetDay.getTime();
 
     return {

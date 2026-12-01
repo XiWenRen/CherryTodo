@@ -10,7 +10,8 @@ import {
   JevCleanupItem,
   JevDuplicateCheckResult,
   AiProviderType,
-  GeminiModelId
+  GeminiModelId,
+  OrganizePlanResponse
 } from '../types';
 import { extractSubjectEntities, parseChineseDateTime, cleanTaskTitle, parseChineseOrArabicNum } from '../shared/nlp/index.js';
 export type { JevDecision };
@@ -431,7 +432,7 @@ export async function evaluateWithJev(
           freeWindowSummary: data.freeWindowSummary,
           confidence: data.confidence ?? 0.94,
           rawJevAnswers: data.rawJevAnswers,
-          source: data.source || 'gemini-2.5-structured',
+          source: data.source || 'gemini-structured',
           provider: data.provider,
           model: data.model
         };
@@ -568,28 +569,28 @@ export function analyzeTasksWithJev(tasks: TaskItem[]): {
       overdueCount++;
     }
 
-    // Staleness heuristic: uncompleted for > 5 days or created > 7 days ago
-    const ageDays = (now - task.createdAt) / (1000 * 60 * 60 * 24);
-    if (!task.completed && ageDays > 5 && task.category === '即刻完成') {
+    // Unified staleness heuristic: uncompleted and not updated for > 7 days
+    const idleDays = (now - (task.updatedAt || task.createdAt)) / (1000 * 60 * 60 * 24);
+    if (!task.completed && idleDays > 7) {
       stale = true;
       cleanupSuggested = true;
-      cleanupReason = `已创建 ${Math.floor(ageDays)} 天仍未完成，Jev 建议顺延至近期或归档`;
-      cleanupList.push({
-        task,
-        suggestedAction: 'defer',
-        reason: cleanupReason,
-        confidence: 0.88
-      });
-    } else if (!task.completed && ageDays > 14 && task.category === '规划待办') {
-      stale = true;
-      cleanupSuggested = true;
-      cleanupReason = `处于规划中已超 2 周未推进，建议清理或重新激活`;
-      cleanupList.push({
-        task,
-        suggestedAction: 'archive',
-        reason: cleanupReason,
-        confidence: 0.93
-      });
+      if (task.category === '规划待办') {
+        cleanupReason = `已超过 ${Math.floor(idleDays)} 天未更新，建议清理或重新激活`;
+        cleanupList.push({
+          task,
+          suggestedAction: 'archive',
+          reason: cleanupReason,
+          confidence: 0.9
+        });
+      } else {
+        cleanupReason = `已超过 ${Math.floor(idleDays)} 天未更新，建议沉淀至规划或重新评估`;
+        cleanupList.push({
+          task,
+          suggestedAction: 'defer',
+          reason: cleanupReason,
+          confidence: 0.88
+        });
+      }
     }
 
     return {
@@ -1059,4 +1060,81 @@ export async function batchEvolveTasksWithJev(
 
   return { updatedTasks, evolvedCount };
 }
+
+/**
+ * Requests a single-shot AI batch organize plan for all tasks via POST /api/jev/organize.
+ */
+export async function requestAiOrganizePlan(
+  tasks: TaskItem[],
+  options?: EvaluateWithJevOptions
+): Promise<OrganizePlanResponse> {
+  const startTime = performance.now();
+  const effectiveApiKey =
+    options?.apiKey ||
+    (typeof import.meta !== 'undefined' && (import.meta.env?.VITE_JEV_API_KEY as string)) ||
+    '';
+
+  const payload = {
+    tasks: tasks.map(t => ({
+      id: t.id,
+      title: t.title,
+      category: t.category,
+      urgencyScore: t.urgencyScore,
+      tags: t.tags,
+      dueDate: t.dueDate,
+      dueDateIso: t.dueDateIso,
+      dueTimestamp: t.dueTimestamp,
+      createdAt: t.createdAt,
+      updatedAt: t.updatedAt,
+      completed: t.completed
+    })),
+    provider: options?.provider,
+    geminiApiKey: options?.geminiApiKey || undefined,
+    geminiModel: options?.geminiModel || undefined,
+    llmBaseUrl: options?.llmBaseUrl || undefined,
+    llmApiKey: options?.llmApiKey || undefined,
+    llmModel: options?.llmModel || undefined,
+    apiKey: effectiveApiKey || undefined,
+    clientNowIso: new Date().toISOString()
+  };
+
+  const res = await fetch('/api/jev/organize', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    signal: options?.signal,
+    body: JSON.stringify(payload)
+  });
+
+  const elapsedMs = Math.round(performance.now() - startTime);
+
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    let errMsg = `AI 整理方案生成失败 (HTTP ${res.status})`;
+    if (errText) {
+      try {
+        const parsed = JSON.parse(errText);
+        if (parsed?.error || parsed?.message) {
+          errMsg = String(parsed.error || parsed.message);
+        }
+      } catch {
+        errMsg = `${errMsg}: ${errText.slice(0, 160)}`;
+      }
+    }
+    throw new Error(errMsg);
+  }
+
+  const data = await res.json();
+  return {
+    adviceSummary: typeof data?.adviceSummary === 'string' && data.adviceSummary.trim()
+      ? data.adviceSummary.trim()
+      : 'AI 已完成当前待办结构的全局分析。',
+    actions: Array.isArray(data?.actions) ? data.actions : [],
+    duplicatePairs: Array.isArray(data?.duplicatePairs) ? data.duplicatePairs : [],
+    source: typeof data?.source === 'string' ? data.source : 'ai-organize',
+    provider: typeof data?.provider === 'string' ? data.provider : (options?.provider || 'auto'),
+    model: typeof data?.model === 'string' ? data.model : undefined,
+    durationMs: typeof data?.durationMs === 'number' ? data.durationMs : elapsedMs
+  };
+}
+
 

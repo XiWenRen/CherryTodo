@@ -1,4 +1,4 @@
-import { GoogleGenAI } from '@google/genai';
+import { GoogleGenAI, ThinkingLevel } from '@google/genai';
 import {
   EffectiveProvider,
   GeminiModelId,
@@ -10,7 +10,7 @@ import {
 
 const geminiClients = new Map<string, GoogleGenAI>();
 
-function getGeminiClient(apiKey: string): GoogleGenAI {
+export function getGeminiClient(apiKey: string): GoogleGenAI {
   let client = geminiClients.get(apiKey);
   if (!client) {
     client = new GoogleGenAI({ apiKey });
@@ -57,7 +57,7 @@ export const TASK_EXTRACTION_JSON_SCHEMA = {
         offsetMinutes: { type: 'integer', description: '相对当前时间的分钟偏移，如半小时后填30，2小时后填120' },
         preferredPeriod: {
           type: 'string',
-          enum: ['morning', 'noon', 'afternoon', 'evening', 'any']
+          enum: ['morning', 'noon', 'afternoon', 'evening', 'end_of_day', 'any']
         },
         estimatedMinutes: { type: 'integer', description: '预估耗时分钟数，默认可不填或30-60' }
       },
@@ -95,29 +95,31 @@ export function buildExtractionPrompt(
         .map(t => (typeof t === 'string' ? t.trim().replace(/^#/, '') : ''))
         .filter(t => t.length >= 2 && t.length <= 15 && t !== '常规待办')
     )
-  ).slice(0, 25);
+  ).slice(0, 20);
 
-  const tagContext = cleanUserTags.length > 0
-    ? `用户历史高频标签池（语义高度匹配时优先复用，不匹配则精准新造）：${cleanUserTags.join('、')}`
-    : '用户历史标签池为空，请直接提炼最精准的具体事件/主体标签。';
+  const tagLine = cleanUserTags.length > 0
+    ? `已有标签(语义相近优先复用):${cleanUserTags.join(',')}\n`
+    : '';
 
-  return `你是 CherryTodo 的极速结构化任务解析引擎。请根据当前时间和用户输入，一次性输出严格符合 JSON Schema 的结构化结果。
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const todayYmd = `${referenceDate.getFullYear()}-${pad(referenceDate.getMonth() + 1)}-${pad(referenceDate.getDate())}`;
+  const tomorrow = new Date(referenceDate.getFullYear(), referenceDate.getMonth(), referenceDate.getDate() + 1);
+  const tomorrowYmd = `${tomorrow.getFullYear()}-${pad(tomorrow.getMonth() + 1)}-${pad(tomorrow.getDate())}`;
 
-当前基准时间：${formatReferenceHeader(referenceDate)}
-${tagContext}
-
-解析准则：
-1. cleanTitle：精准凝练的任务动作短语，剥离日期时间词、#标签及“记得/提醒我/帮我/准备/打算”等口语修饰，保留核心主语/系统/动作。
-2. temporal：
-   - 若明确给出日期和钟点（如“明天下午3点”“今天13:00-14:00”“下周三9点半”），结合当前基准时间换算为 exact_datetime，填 date(YYYY-MM-DD) 与 startTime(HH:MM，24小时制)，有结束时间填 endTime。
-   - 若只给出日期或星期（如“明天”“下周四”），填 exact_date_only + date + preferredPeriod。
-   - 若为相对时间偏移（如“半小时后”“2小时后”），填 relative_offset + offsetMinutes。
-   - 若为远期模糊规划（如“下个月”“明年”“年底前”“以后”），填 fuzzy_long_term。
-   - 若完全无时间意图，填 none。
-3. tags：输出 1-2 个具体细粒度事件/业务/主体标签（2-6字）。严禁宽泛大类词（工作、生活、学习、测试、其他、待办、任务、事项、日常）与残缺介词短语（如“要和中台”“跟前端”“去医院”）。若用户输入含 #显式标签，务必保留。
-4. category：今天内/紧急/故障为“即刻完成”；几天内/本周为“近期完成”；无紧迫日期/远期规划为“规划待办”。
-
-用户输入：${JSON.stringify(rawText)}`;
+  return `当前基准:${formatReferenceHeader(referenceDate)}
+${tagLine}规则:
+- cleanTitle:精简动作短语,去时间/口语废话/#标签
+- category:即刻完成(今日/紧急)|近期完成(几天/本周)|规划待办(长期/随时)
+- urgencyLevel:1-5整数
+- tags:1-2个2-6字具体事件或主体标签(禁工作/生活/学习/测试/待办/任务等宽泛词及介词残片)
+- temporal:
+  * date必须为YYYY-MM-DD数字格式(严禁写今日/明日等中文)
+  * 仅在明确说出钟点(如下午3点/13:00-14:00/明早9点半)时用exact_datetime(填date,startTime,可选endTime)
+  * 只说日期或截止日(如今天要完成/明天交周报/周五前提交)未说具体几点,必须用exact_date_only+date+preferredPeriod="end_of_day",严禁把基准时间钟点抄入startTime!
+  * 其它:relative_offset(offsetMinutes)|fuzzy_long_term|none;preferredPeriod可选morning/noon/afternoon/evening/end_of_day/any
+例1:"今天要完成接口文档"->exact_date_only,date="${todayYmd}",preferredPeriod="end_of_day"
+例2:"明天下午3点开评审会"->exact_datetime,date="${tomorrowYmd}",startTime="15:00"
+输入:${JSON.stringify(rawText)}`;
 }
 
 const BROAD_TAG_BLOCKLIST = new Set([
@@ -126,6 +128,24 @@ const BROAD_TAG_BLOCKLIST = new Set([
 ]);
 const FORBIDDEN_TAG_START = /^[要和跟同与给对把在从向让去到帮需想的得地了过着及]/;
 const FORBIDDEN_TAG_END = /[了呢吧啊吗呀哈哦一下一次的得地]$/;
+const TAG_ALIGN_SUFFIXES = ['系统', '平台'];
+
+function alignTagWithUserPool(tag: string, cleanUserTags: string[]): string {
+  if (cleanUserTags.length === 0) return tag;
+  const lower = tag.toLowerCase();
+  const exact = cleanUserTags.find(u => u.toLowerCase() === lower);
+  if (exact) return exact;
+
+  for (const u of cleanUserTags) {
+    const uLower = u.toLowerCase();
+    for (const suffix of TAG_ALIGN_SUFFIXES) {
+      if (`${lower}${suffix}` === uLower || `${uLower}${suffix}` === lower) {
+        return u;
+      }
+    }
+  }
+  return tag;
+}
 
 export function extractExplicitHashTags(rawText: string): string[] {
   const tags: string[] = [];
@@ -137,7 +157,11 @@ export function extractExplicitHashTags(rawText: string): string[] {
   return tags;
 }
 
-export function sanitizeExtraction(raw: any, rawText: string): StructuredTaskExtraction {
+export function sanitizeExtraction(
+  raw: any,
+  rawText: string,
+  userTags?: string[]
+): StructuredTaskExtraction {
   const validCategories = ['即刻完成', '近期完成', '规划待办'] as const;
   const category = validCategories.includes(raw?.category) ? raw.category : '近期完成';
 
@@ -145,6 +169,14 @@ export function sanitizeExtraction(raw: any, rawText: string): StructuredTaskExt
   const urgencyLevel = Number.isFinite(urgencyNum)
     ? Math.max(1, Math.min(5, Math.round(urgencyNum)))
     : (category === '即刻完成' ? 4 : category === '规划待办' ? 2 : 3);
+
+  const cleanUserTags = Array.from(
+    new Set(
+      (userTags || [])
+        .map(t => (typeof t === 'string' ? t.trim().replace(/^#/, '') : ''))
+        .filter(t => t.length >= 2 && t.length <= 15 && t !== '常规待办')
+    )
+  ).slice(0, 20);
 
   const explicitTags = extractExplicitHashTags(rawText);
   const aiTags: string[] = Array.isArray(raw?.tags)
@@ -157,6 +189,7 @@ export function sanitizeExtraction(raw: any, rawText: string): StructuredTaskExt
           !FORBIDDEN_TAG_START.test(t) &&
           !FORBIDDEN_TAG_END.test(t)
         )
+        .map((t: string) => alignTagWithUserPool(t, cleanUserTags))
     : [];
 
   const mergedTags: string[] = [...explicitTags];
@@ -183,7 +216,7 @@ export function sanitizeExtraction(raw: any, rawText: string): StructuredTaskExt
   ];
   const rawTemporal = raw?.temporal || {};
   const mode = validModes.includes(rawTemporal.mode) ? rawTemporal.mode : 'none';
-  const validPeriods = ['morning', 'noon', 'afternoon', 'evening', 'any'] as const;
+  const validPeriods = ['morning', 'noon', 'afternoon', 'evening', 'end_of_day', 'any'] as const;
   const preferredPeriod = validPeriods.includes(rawTemporal.preferredPeriod)
     ? rawTemporal.preferredPeriod
     : 'any';
@@ -241,7 +274,7 @@ export function validateExternalUrl(rawUrl: string): { valid: boolean; error?: s
   }
 }
 
-function parseJsonFromModelText(text: string): any {
+export function parseJsonFromModelText(text: string): any {
   const trimmed = (text || '').trim();
   if (!trimmed) throw new Error('Empty model response');
   try {
@@ -251,6 +284,20 @@ function parseJsonFromModelText(text: string): any {
     if (!match) throw new Error('Model response did not contain valid JSON');
     return JSON.parse(match[0]);
   }
+}
+
+export function normalizeGeminiModel(model?: string): string {
+  const candidate = (model && model.trim()) || process.env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash-lite';
+  if (candidate === 'gemini-2.5-flash-lite') return 'gemini-3.5-flash-lite';
+  if (candidate === 'gemini-2.5-flash') return 'gemini-3.5-flash';
+  return candidate;
+}
+
+export function buildGeminiThinkingConfig(model: string) {
+  if (/gemini-2\.5/i.test(model)) {
+    return { thinkingBudget: 0 };
+  }
+  return { thinkingLevel: ThinkingLevel.MINIMAL };
 }
 
 export async function callGeminiStructuredProvider(
@@ -263,24 +310,42 @@ export async function callGeminiStructuredProvider(
   }
 ): Promise<ProviderCallResult> {
   const start = Date.now();
-  const model = (opts.model && opts.model.trim()) || process.env.GEMINI_MODEL || 'gemini-2.5-flash-lite';
+  const model = normalizeGeminiModel(opts.model);
   const ai = getGeminiClient(opts.apiKey.trim());
   const prompt = buildExtractionPrompt(rawText, opts.referenceDate, opts.userTags);
 
-  const resp = await ai.models.generateContent({
-    model,
-    contents: prompt,
-    config: {
-      responseMimeType: 'application/json',
-      responseJsonSchema: TASK_EXTRACTION_JSON_SCHEMA,
-      thinkingConfig: { thinkingBudget: 0 },
-      temperature: 0.1,
-      maxOutputTokens: 256
+  let resp: any;
+  try {
+    resp = await ai.models.generateContent({
+      model,
+      contents: prompt,
+      config: {
+        responseMimeType: 'application/json',
+        responseJsonSchema: TASK_EXTRACTION_JSON_SCHEMA,
+        thinkingConfig: buildGeminiThinkingConfig(model),
+        temperature: 0.1,
+        maxOutputTokens: 256
+      }
+    });
+  } catch (err: any) {
+    const msg = String(err?.message || err);
+    if (msg.includes('INVALID_ARGUMENT') || msg.includes('400')) {
+      resp = await ai.models.generateContent({
+        model,
+        contents: prompt,
+        config: {
+          responseMimeType: 'application/json',
+          temperature: 0.1,
+          maxOutputTokens: 256
+        }
+      });
+    } else {
+      throw err;
     }
-  });
+  }
 
   const parsed = parseJsonFromModelText(resp.text || '');
-  const extraction = sanitizeExtraction(parsed, rawText);
+  const extraction = sanitizeExtraction(parsed, rawText, opts.userTags);
 
   return {
     extraction,
@@ -301,11 +366,41 @@ export async function callOpenAICompatibleProvider(
   }
 ): Promise<ProviderCallResult> {
   const start = Date.now();
-  const model = (opts.model && opts.model.trim()) || process.env.LLM_MODEL || 'qwen-turbo';
+  const model = (opts.model && opts.model.trim()) || process.env.LLM_MODEL || 'qwen-flash';
   const baseUrl = opts.baseUrl.trim().replace(/\/+$/, '');
   const endpointUrl = baseUrl.endsWith('/chat/completions') ? baseUrl : `${baseUrl}/chat/completions`;
 
   const prompt = buildExtractionPrompt(rawText, opts.referenceDate, opts.userTags);
+
+  const requestBody: Record<string, any> = {
+    model,
+    messages: [
+      {
+        role: 'system',
+        content: '只输出合法JSON:{cleanTitle,category,urgencyLevel,tags,temporal:{mode,date,startTime,endTime,offsetMinutes,preferredPeriod}}'
+      },
+      {
+        role: 'user',
+        content: prompt
+      }
+    ],
+    response_format: { type: 'json_object' },
+    temperature: 0.1,
+    max_tokens: 180
+  };
+
+  // Disable CoT/thinking on Volcengine Ark & Alibaba Bailian reasoning/hybrid models
+  const lowerUrl = endpointUrl.toLowerCase();
+  const lowerModel = model.toLowerCase();
+  if (lowerUrl.includes('volces.com') || lowerUrl.includes('volcengine.com')) {
+    if (lowerModel.includes('doubao-seed-2')) {
+      requestBody.reasoning_effort = 'minimal';
+    } else if (lowerModel.includes('deepseek') || lowerModel.includes('glm') || lowerModel.includes('doubao')) {
+      requestBody.thinking = { type: 'disabled' };
+    }
+  } else if (lowerUrl.includes('aliyuncs.com') || lowerModel.includes('qwen')) {
+    requestBody.enable_thinking = false;
+  }
 
   const response = await fetch(endpointUrl, {
     method: 'POST',
@@ -313,22 +408,7 @@ export async function callOpenAICompatibleProvider(
       'Content-Type': 'application/json',
       'Authorization': `Bearer ${opts.apiKey.trim()}`
     },
-    body: JSON.stringify({
-      model,
-      messages: [
-        {
-          role: 'system',
-          content: '你是极速结构化待办解析器，必须只输出合法 JSON 对象，字段包含 cleanTitle, category, urgencyLevel(1-5), tags(1-2个细粒度字符串), temporal({mode,date,startTime,endTime,offsetMinutes,preferredPeriod,estimatedMinutes}), needsCleanup。'
-        },
-        {
-          role: 'user',
-          content: prompt
-        }
-      ],
-      response_format: { type: 'json_object' },
-      temperature: 0.1,
-      max_tokens: 256
-    })
+    body: JSON.stringify(requestBody)
   });
 
   if (!response.ok) {
@@ -339,7 +419,7 @@ export async function callOpenAICompatibleProvider(
   const data: any = await response.json();
   const content = data?.choices?.[0]?.message?.content || '';
   const parsed = parseJsonFromModelText(content);
-  const extraction = sanitizeExtraction(parsed, rawText);
+  const extraction = sanitizeExtraction(parsed, rawText, opts.userTags);
 
   return {
     extraction,

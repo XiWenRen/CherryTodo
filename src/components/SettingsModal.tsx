@@ -59,7 +59,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [activeTab, setActiveTab] = useState<SettingsTab>('ai');
   const [aiProvider, setAiProvider] = useState<AiProviderType>(settings.aiProvider || 'auto');
   const [geminiApiKey, setGeminiApiKey] = useState(settings.geminiApiKey || '');
-  const [geminiModel, setGeminiModel] = useState<GeminiModelId>(settings.geminiModel || 'gemini-2.5-flash-lite');
+  const [geminiModel, setGeminiModel] = useState<GeminiModelId>(
+    settings.geminiModel === ('gemini-2.5-flash' as any)
+      ? 'gemini-3.5-flash'
+      : settings.geminiModel === ('gemini-2.5-flash-lite' as any) || !settings.geminiModel
+        ? 'gemini-3.5-flash-lite'
+        : settings.geminiModel
+  );
   const [llmBaseUrl, setLlmBaseUrl] = useState(settings.llmBaseUrl || '');
   const [llmApiKey, setLlmApiKey] = useState(settings.llmApiKey || '');
   const [llmModel, setLlmModel] = useState(settings.llmModel || '');
@@ -282,7 +288,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   {(
                     [
                       { id: 'auto', label: '自动优先' },
-                      { id: 'gemini', label: 'Gemini 2.5' },
+                      { id: 'gemini', label: 'Gemini 3.5' },
                       { id: 'openai-compatible', label: 'OpenAI 兼容' },
                       { id: 'jev', label: 'TypeSafe Jev' }
                     ] as const
@@ -303,19 +309,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
               </div>
 
-              {/* Gemini 2.5 Config */}
+              {/* Gemini 3.5 Config */}
               {(aiProvider === 'auto' || aiProvider === 'gemini') && (
                 <div className="p-3 rounded-xl bg-[var(--chip-bg)] border border-[var(--chip-border)] space-y-2.5">
                   <div className="flex items-center justify-between">
                     <span className="text-[var(--text-main)] font-medium flex items-center gap-1.5">
                       <Sparkles className="w-3.5 h-3.5 text-sky-400" />
-                      <span>Gemini 2.5 配置</span>
+                      <span>Gemini 3.5 配置</span>
                     </span>
                     <div className="flex items-center gap-1">
                       {(
                         [
-                          { id: 'gemini-2.5-flash-lite', label: 'Flash-Lite 极速' },
-                          { id: 'gemini-2.5-flash', label: 'Flash 标准' }
+                          { id: 'gemini-3.5-flash-lite', label: 'Flash-Lite 极速' },
+                          { id: 'gemini-3.5-flash', label: 'Flash 标准' }
                         ] as const
                       ).map((m) => (
                         <button
@@ -360,43 +366,46 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       <Cpu className="w-3.5 h-3.5 text-amber-400" />
                       <span>OpenAI 兼容小模型（预留接入）</span>
                     </span>
-                    <div className="flex items-center gap-1">
+                    <div className="flex flex-wrap items-center justify-end gap-1">
                       <button
                         type="button"
                         onClick={() => {
+                          setAiProvider('openai-compatible');
                           setLlmBaseUrl('https://dashscope.aliyuncs.com/compatible-mode/v1');
-                          setLlmModel('qwen-turbo');
+                          setLlmModel('qwen-flash');
                         }}
-                        className="px-1.5 py-0.5 rounded bg-[var(--bg-input)] border border-[var(--border-hairline)] text-[10px] text-[var(--text-sub)] hover:text-[var(--text-main)] cursor-pointer"
+                        className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-[10px] text-amber-400 hover:bg-amber-500/25 font-medium cursor-pointer"
                       >
-                        Qwen-Turbo
+                        Qwen-Flash
                       </button>
                       <button
                         type="button"
                         onClick={() => {
-                          setLlmBaseUrl('https://api.deepseek.com/v1');
-                          setLlmModel('deepseek-chat');
+                          setAiProvider('openai-compatible');
+                          setLlmBaseUrl('https://open.bigmodel.cn/api/paas/v4');
+                          setLlmModel('glm-4-flash');
                         }}
-                        className="px-1.5 py-0.5 rounded bg-[var(--bg-input)] border border-[var(--border-hairline)] text-[10px] text-[var(--text-sub)] hover:text-[var(--text-main)] cursor-pointer"
+                        className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-[10px] text-emerald-400 hover:bg-emerald-500/25 font-medium cursor-pointer"
                       >
-                        DeepSeek
+                        GLM-4-Flash
                       </button>
                       <button
                         type="button"
                         onClick={() => {
                           setAiProvider('openai-compatible');
                           setLlmBaseUrl('https://ark.cn-beijing.volces.com/api/v3');
-                          if (!llmModel || ['qwen-turbo', 'deepseek-chat', 'llama-3.1-8b-instant'].includes(llmModel)) {
-                            setLlmModel('');
+                          if (!llmModel || ['qwen-turbo', 'qwen-flash', 'glm-4-flash', 'deepseek-chat', 'llama-3.1-8b-instant'].includes(llmModel)) {
+                            setLlmModel('doubao-seed-1-6-flash');
                           }
                         }}
-                        className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-[10px] text-amber-400 hover:bg-amber-500/25 font-medium cursor-pointer"
+                        className="px-1.5 py-0.5 rounded bg-[var(--bg-input)] border border-[var(--border-hairline)] text-[10px] text-[var(--text-sub)] hover:text-[var(--text-main)] cursor-pointer"
                       >
                         火山方舟
                       </button>
                       <button
                         type="button"
                         onClick={() => {
+                          setAiProvider('openai-compatible');
                           setLlmBaseUrl('https://api.groq.com/openai/v1');
                           setLlmModel('llama-3.1-8b-instant');
                         }}
@@ -404,13 +413,24 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       >
                         Groq
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAiProvider('openai-compatible');
+                          setLlmBaseUrl('https://api.deepseek.com/v1');
+                          setLlmModel('deepseek-chat');
+                        }}
+                        className="px-1.5 py-0.5 rounded bg-[var(--bg-input)] border border-[var(--border-hairline)] text-[10px] text-[var(--text-sub)] hover:text-[var(--text-main)] cursor-pointer"
+                      >
+                        DeepSeek
+                      </button>
                     </div>
                   </div>
                   <input
                     type="text"
                     value={llmBaseUrl}
                     onChange={(e) => setLlmBaseUrl(e.target.value)}
-                    placeholder="Base URL（如 https://ark.cn-beijing.volces.com/api/v3）"
+                    placeholder="Base URL（如 https://dashscope.aliyuncs.com/compatible-mode/v1）"
                     className="w-full bg-[var(--bg-input)] border border-[var(--border-medium)] rounded-xl px-3 py-1.5 text-[var(--text-main)] placeholder:text-[var(--text-faint)] outline-none focus:border-amber-500/50 font-mono text-[11px]"
                   />
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -418,7 +438,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       type="text"
                       value={llmModel}
                       onChange={(e) => setLlmModel(e.target.value)}
-                      placeholder="模型名或接入点 ID（如 ep-... / qwen-turbo）"
+                      placeholder="模型名或接入点 ID（推荐极速: qwen-flash / glm-4-flash / doubao-seed-1-6-flash）"
                       className="w-full bg-[var(--bg-input)] border border-[var(--border-medium)] rounded-xl px-3 py-1.5 text-[var(--text-main)] placeholder:text-[var(--text-faint)] outline-none focus:border-amber-500/50 font-mono text-[11px]"
                     />
                     <div className="relative">

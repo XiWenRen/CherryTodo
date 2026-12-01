@@ -9,9 +9,11 @@ import { handleTasksRequest } from "./server/controllers/tasksController.js";
 import { handleOperationLogsRequest } from "./server/controllers/operationLogsController.js";
 import { 
   handleJevEvaluate, 
+  handleJevOrganize,
   handleJevLogs, 
   handleJevTagLedger 
 } from "./server/controllers/jevController.js";
+import { handleSpeechTranscribe } from "./server/controllers/speechController.js";
 
 dotenv.config();
 
@@ -20,7 +22,7 @@ async function startServer() {
   const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
   const httpServer = http.createServer(app);
 
-  app.use(express.json());
+  app.use(express.json({ limit: "10mb" }));
 
   // Health check
   app.get("/api/health", (_req, res) => {
@@ -38,6 +40,12 @@ async function startServer() {
 
   // Jev Task Evaluation Endpoint
   app.post("/api/jev/evaluate", handleJevEvaluate);
+
+  // Jev Single-Shot Batch AI Organize Endpoint
+  app.post("/api/jev/organize", handleJevOrganize);
+
+  // Speech Audio Transcription Fallback API (for mobile/Edge browsers without Web Speech cloud)
+  app.post("/api/speech/transcribe", handleSpeechTranscribe);
 
   // Jev Tag Ledger API
   app.get("/api/jev/tagledger", handleJevTagLedger);

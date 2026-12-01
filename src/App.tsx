@@ -24,7 +24,7 @@ import {
   Cloud,
   X
 } from 'lucide-react';
-import { TaskItem, TaskCategory, ActiveView } from './types';
+import { TaskItem, TaskCategory, ActiveView, OrganizeActionItem, OrganizePlanResponse } from './types';
 import { TaskSnapshot } from './types/operationLog';
 import { recordOperation, taskToSnapshot, fetchOperationLogsFromCloud, saveOperationLogs } from './utils/operationLog';
 import { 
@@ -35,7 +35,8 @@ import {
   extractDateTime, 
   JevDecision,
   isTaskEligibleForJevEvolution,
-  batchEvolveTasksWithJev
+  batchEvolveTasksWithJev,
+  requestAiOrganizePlan
 } from './utils/jev';
 import { 
   checkAndFetchCloudTasks, 
@@ -101,11 +102,13 @@ export default function App() {
 
   // Active Category View state
   const [activeView, setActiveView] = useState<ActiveView>('即刻完成');
+  const activeViewRef = useRef<ActiveView>(activeView);
   const [lastTaskCategory, setLastTaskCategory] = useState<ActiveView>('即刻完成');
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
 
   // Sync last active task category whenever current view is not '轨迹'
   useEffect(() => {
+    activeViewRef.current = activeView;
     if (activeView !== '轨迹') {
       setLastTaskCategory(activeView);
     }
@@ -187,6 +190,10 @@ export default function App() {
 
   // UI Modals & Menus
   const [isOrganizeConfirmOpen, setIsOrganizeConfirmOpen] = useState(false);
+  const [organizePlan, setOrganizePlan] = useState<OrganizePlanResponse | null>(null);
+  const [isOrganizeLoading, setIsOrganizeLoading] = useState(false);
+  const [organizeError, setOrganizeError] = useState<string | null>(null);
+  const organizeAbortRef = useRef<AbortController | null>(null);
   const [isLogModalOpen, setIsLogModalOpen] = useState(false);
   const [snapshotModalData, setSnapshotModalData] = useState<{
     isOpen: boolean;
@@ -501,7 +508,7 @@ export default function App() {
       return;
     }
 
-    // Optimistic Path: render card immediately (<10ms) without locking input bar, then patch silently
+    // Optimistic Path: render card immediately (<10ms) without locking input bar or jumping views, then patch silently
     const explicitTags: string[] = [];
     const tagRegex = /#([\u4e00-\u9fa5\w-]+)/g;
     let m: RegExpExecArray | null;
@@ -511,12 +518,16 @@ export default function App() {
     const provisionalTitle = rawInput.replace(/#([\u4e00-\u9fa5\w-]+)/g, '').trim() || '待办事项';
     const taskId = `task-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`;
     const nowTs = Date.now();
+    const initialCategory: TaskCategory =
+      activeView === '即刻完成' || activeView === '近期完成' || activeView === '规划待办'
+        ? activeView
+        : '即刻完成';
 
     const optimisticTask: TaskItem = {
       id: taskId,
       title: provisionalTitle,
       rawInput,
-      category: '即刻完成',
+      category: initialCategory,
       urgencyScore: 0.65,
       tags: explicitTags.length > 0 ? explicitTags : ['整理中'],
       completed: false,
@@ -526,9 +537,6 @@ export default function App() {
     };
 
     setTasks(prev => [optimisticTask, ...prev]);
-    if (activeView !== '全部事项' && activeView !== optimisticTask.category) {
-      setActiveView(optimisticTask.category);
-    }
     setFilterTag(null);
     setSearchQuery('');
 
@@ -572,11 +580,25 @@ export default function App() {
         ? decision.cleanTitle.trim()
         : provisionalTitle;
 
-      let patchedTask: TaskItem | null = null;
+      const updatedAtTs = Date.now();
+      const finalPatchedTask: TaskItem = {
+        ...optimisticTask,
+        title: finalTitle,
+        category: decision.category,
+        urgencyScore: decision.urgencyScore,
+        tags: decision.tags,
+        dueDate: decision.dueDate,
+        dueDateIso: decision.dueDateIso,
+        dueTimestamp: decision.dueTimestamp,
+        jevConfidence: decision.confidence,
+        isEnriching: false,
+        updatedAt: updatedAtTs
+      };
+
       setTasks(prev =>
         prev.map(t => {
           if (t.id !== taskId) return t;
-          patchedTask = {
+          return {
             ...t,
             title: finalTitle,
             category: decision.category,
@@ -587,40 +609,47 @@ export default function App() {
             dueTimestamp: decision.dueTimestamp,
             jevConfidence: decision.confidence,
             isEnriching: false,
-            updatedAt: Date.now()
+            updatedAt: updatedAtTs
           };
-          return patchedTask;
         })
       );
 
-      if (patchedTask) {
-        if (activeView !== '全部事项' && activeView !== (patchedTask as TaskItem).category) {
-          setActiveView((patchedTask as TaskItem).category);
-        }
-        if (cloudStatus.isConfigured && currentUser) {
-          syncTaskToCloud(patchedTask);
-        }
-        recordOperation('task_create', '创建待办', `添加了待办：「${(patchedTask as TaskItem).title}」`, [
-          taskToSnapshot(patchedTask, '新建待办')
-        ]);
+      if (activeViewRef.current !== '全部事项' && activeViewRef.current !== decision.category) {
+        showToast(
+          `已归类至「${decision.category}」`,
+          '前往查看',
+          () => setActiveView(decision.category),
+          4000
+        );
       }
+      if (cloudStatus.isConfigured && currentUser) {
+        syncTaskToCloud(finalPatchedTask);
+      }
+      recordOperation('task_create', '创建待办', `添加了待办：「${finalPatchedTask.title}」`, [
+        taskToSnapshot(finalPatchedTask, '新建待办')
+      ]);
     } catch (err) {
       console.error('Failed to enrich optimistic task:', err);
-      let finalizedTask: TaskItem | null = null;
+      const finalizedTask: TaskItem = {
+        ...optimisticTask,
+        tags: explicitTags.length > 0 ? explicitTags : ['常规待办'],
+        isEnriching: false,
+        jevConfidence: 0.5,
+        updatedAt: Date.now()
+      };
       setTasks(prev =>
         prev.map(t => {
           if (t.id !== taskId) return t;
-          finalizedTask = {
+          return {
             ...t,
-            tags: explicitTags.length > 0 ? explicitTags : ['常规待办'],
+            tags: finalizedTask.tags,
             isEnriching: false,
             jevConfidence: 0.5,
-            updatedAt: Date.now()
+            updatedAt: finalizedTask.updatedAt
           };
-          return finalizedTask;
         })
       );
-      if (finalizedTask && cloudStatus.isConfigured && currentUser) {
+      if (cloudStatus.isConfigured && currentUser) {
         syncTaskToCloud(finalizedTask);
       }
     }
@@ -1029,123 +1058,231 @@ export default function App() {
     tasksRef.current = tasks;
   }, [tasks]);
 
-  // Execute Jev Auto-Organize (immediately or on skill impact)
-  const applyAutoOrganize = async (options: OrganizeOptions, skillLabel?: string) => {
-    // If only roll-forward was selected (dedicated action)
-    if (options.rollForwardDueTasks && !options.reorderTasks && !options.deferOverdue && !options.archiveStale) {
-      await handleExecuteJevEvolution();
-      return;
+  // Fetch single-shot AI batch organize plan for preview modal
+  const fetchAiOrganizePlan = useCallback(async () => {
+    if (organizeAbortRef.current) {
+      organizeAbortRef.current.abort();
     }
+    const controller = new AbortController();
+    organizeAbortRef.current = controller;
 
-    // If roll-forward is part of overall organize
-    if (options.rollForwardDueTasks) {
-      await handleExecuteJevEvolution();
+    setIsOrganizeLoading(true);
+    setOrganizeError(null);
+    setOrganizePlan(null);
+
+    try {
+      const plan = await requestAiOrganizePlan(tasksRef.current, {
+        provider: settings.aiProvider,
+        geminiApiKey: settings.geminiApiKey,
+        geminiModel: settings.geminiModel,
+        llmBaseUrl: settings.llmBaseUrl,
+        llmApiKey: settings.llmApiKey,
+        llmModel: settings.llmModel,
+        apiKey: settings.jevApiKey,
+        endpoint: settings.jevEndpoint,
+        signal: controller.signal
+      });
+      if (!controller.signal.aborted) {
+        setOrganizePlan(plan);
+      }
+    } catch (err: any) {
+      if (err?.name === 'AbortError' || controller.signal.aborted) return;
+      console.warn('[AI Organize Plan Error]:', err);
+      setOrganizeError(err?.message || 'AI 整理分析失败，请检查网络或模型配置');
+    } finally {
+      if (!controller.signal.aborted) {
+        setIsOrganizeLoading(false);
+      }
     }
+  }, [
+    settings.aiProvider,
+    settings.geminiApiKey,
+    settings.geminiModel,
+    settings.llmBaseUrl,
+    settings.llmApiKey,
+    settings.llmModel,
+    settings.jevApiKey,
+    settings.jevEndpoint
+  ]);
 
+  const handleOpenOrganizeModal = useCallback(() => {
+    setIsOrganizeConfirmOpen(true);
+    void fetchAiOrganizePlan();
+  }, [fetchAiOrganizePlan]);
+
+  const handleCloseOrganizeModal = useCallback(() => {
+    if (organizeAbortRef.current) {
+      organizeAbortRef.current.abort();
+      organizeAbortRef.current = null;
+    }
+    setIsOrganizeConfirmOpen(false);
+  }, []);
+
+  // Pure helper: apply selected AI organize actions and re-rank by latest priority
+  const buildOrganizedTasks = (
+    prevTasks: TaskItem[],
+    selectedActions: OrganizeActionItem[]
+  ): { finalTasks: TaskItem[]; affectedSnapshots: TaskSnapshot[] } => {
     const now = Date.now();
-    const tomorrow = new Date();
-    tomorrow.setDate(tomorrow.getDate() + 1);
-    tomorrow.setHours(18, 0, 0, 0);
-    const tomorrowMs = tomorrow.getTime();
-    const pad = (n: number) => n.toString().padStart(2, '0');
-    const tomorrowIso = `${tomorrow.getFullYear()}-${pad(tomorrow.getMonth() + 1)}-${pad(tomorrow.getDate())}T18:00:00`;
+    const actionMap = new Map<string, OrganizeActionItem>();
+    selectedActions.forEach(item => {
+      if (item.action !== 'keep') {
+        actionMap.set(item.taskId, item);
+      }
+    });
+
+    const actionSnapshotTag: Record<string, string> = {
+      promote_today: 'AI 升入即刻',
+      reschedule: 'AI 智能改期',
+      archive_planning: 'AI 沉淀规划',
+      suggest_cleanup: 'AI 建议清理'
+    };
 
     const affectedSnapshots: TaskSnapshot[] = [];
-    let current = [...tasksRef.current];
 
-    // 1. Defer overdue tasks if selected
-    if (options.deferOverdue) {
-      current = current.map(t => {
-        const isTaskOverdue = t.dueTimestamp 
-          ? (!t.completed && t.dueTimestamp < now) 
-          : (t.dueDateIso ? (!t.completed && new Date(t.dueDateIso).getTime() < now) : false);
+    const mapped = prevTasks.map(t => {
+      const act = actionMap.get(t.id);
+      if (!act) return t;
 
-        if (isTaskOverdue) {
-          const updated: TaskItem = {
-            ...t,
-            category: '近期完成' as TaskCategory,
-            dueDate: '明天 18:00',
-            dueDateIso: tomorrowIso,
-            dueTimestamp: tomorrowMs,
-            updatedAt: Date.now()
-          };
-          affectedSnapshots.push(taskToSnapshot(updated, '逾期顺延至明天'));
-          if (cloudStatus.isConfigured && currentUser) {
-            syncTaskToCloud(updated);
-          }
-          return updated;
-        }
-        return t;
-      });
-    }
+      let updated: TaskItem = { ...t, updatedAt: now };
 
-    // 2. Archive stale tasks (not updated for > 7 days) if selected
-    if (options.archiveStale) {
-      const SEVEN_DAYS_MS = 7 * 24 * 3600 * 1000;
-      current = current.map(t => {
-        const isStale = !t.completed && t.category !== '规划待办' && (now - (t.updatedAt || t.createdAt) > SEVEN_DAYS_MS);
-        if (isStale) {
-          const updated: TaskItem = {
-            ...t,
-            category: '规划待办' as TaskCategory,
-            isStale: true,
-            updatedAt: Date.now()
-          };
-          affectedSnapshots.push(taskToSnapshot(updated, '久未推进已沉淀'));
-          if (cloudStatus.isConfigured && currentUser) {
-            syncTaskToCloud(updated);
-          }
-          return updated;
-        }
-        return t;
-      });
-    }
+      if (act.action === 'promote_today') {
+        updated = {
+          ...updated,
+          category: act.newCategory || '即刻完成',
+          urgencyScore:
+            typeof act.newUrgencyScore === 'number'
+              ? act.newUrgencyScore
+              : Math.max(t.urgencyScore || 0.7, 0.85),
+          dueDate: act.newDueDate ?? t.dueDate,
+          dueDateIso: act.newDueDateIso ?? t.dueDateIso,
+          dueTimestamp: act.newDueTimestamp ?? t.dueTimestamp,
+          isStale: false,
+          cleanupSuggested: false,
+          cleanupReason: undefined
+        };
+      } else if (act.action === 'reschedule') {
+        updated = {
+          ...updated,
+          category: act.newCategory || t.category,
+          urgencyScore:
+            typeof act.newUrgencyScore === 'number' ? act.newUrgencyScore : t.urgencyScore,
+          dueDate: act.newDueDate ?? t.dueDate,
+          dueDateIso: act.newDueDateIso ?? t.dueDateIso,
+          dueTimestamp: act.newDueTimestamp ?? t.dueTimestamp,
+          isStale: false,
+          cleanupSuggested: false,
+          cleanupReason: undefined
+        };
+      } else if (act.action === 'archive_planning') {
+        updated = {
+          ...updated,
+          category: act.newCategory || '规划待办',
+          urgencyScore:
+            typeof act.newUrgencyScore === 'number'
+              ? act.newUrgencyScore
+              : Math.min(t.urgencyScore || 0.3, 0.35),
+          dueDate: act.newDueDate ?? t.dueDate,
+          dueDateIso: act.newDueDateIso ?? t.dueDateIso,
+          dueTimestamp: act.newDueTimestamp ?? t.dueTimestamp,
+          isStale: true,
+          cleanupSuggested: false,
+          cleanupReason: act.reason || t.cleanupReason
+        };
+      } else if (act.action === 'suggest_cleanup') {
+        updated = {
+          ...updated,
+          category: act.newCategory || t.category,
+          urgencyScore:
+            typeof act.newUrgencyScore === 'number' ? act.newUrgencyScore : t.urgencyScore,
+          isStale: true,
+          cleanupSuggested: true,
+          cleanupReason: act.reason || 'AI 建议清理或归档'
+        };
+      }
 
-    // 3. Reorder Tasks
-    let finalTasks = current;
-    if (options.reorderTasks) {
-      const newAnalysis = analyzeTasksWithJev(current);
-      finalTasks = newAnalysis.rankedTasks;
+      affectedSnapshots.push(
+        taskToSnapshot(updated, actionSnapshotTag[act.action] || 'AI 智能整理')
+      );
+      return updated;
+    });
 
-      // Add top prioritized tasks into snapshots if not already captured
-      finalTasks.slice(0, 5).forEach((t, idx) => {
-        if (!affectedSnapshots.some(s => s.id === t.id)) {
-          affectedSnapshots.push(taskToSnapshot(t, `智能排序 第${idx + 1}位`));
-        }
-      });
-    }
+    const categoryWeight: Record<TaskCategory, number> = {
+      '即刻完成': 3,
+      '近期完成': 2,
+      '规划待办': 1
+    };
 
-    // Fallback if no specific task was captured
+    const finalTasks = [...mapped].sort((a, b) => {
+      if (a.completed !== b.completed) return a.completed ? 1 : -1;
+      const catDiff = categoryWeight[b.category] - categoryWeight[a.category];
+      if (catDiff !== 0) return catDiff;
+      const uDiff = (b.urgencyScore || 0) - (a.urgencyScore || 0);
+      if (uDiff !== 0) return uDiff;
+      if (a.dueTimestamp && b.dueTimestamp) return a.dueTimestamp - b.dueTimestamp;
+      if (a.dueTimestamp) return -1;
+      if (b.dueTimestamp) return 1;
+      return b.createdAt - a.createdAt;
+    });
+
     if (affectedSnapshots.length === 0) {
-      finalTasks.filter(t => !t.completed).slice(0, 5).forEach((t, idx) => {
-        affectedSnapshots.push(taskToSnapshot(t, `智能调优 第${idx + 1}位`));
-      });
+      finalTasks
+        .filter(t => !t.completed)
+        .slice(0, 5)
+        .forEach((t, idx) => {
+          affectedSnapshots.push(taskToSnapshot(t, `优先级重排 第${idx + 1}位`));
+        });
     }
 
-    // Update state and cloud
-    setTasks(finalTasks);
+    return { finalTasks, affectedSnapshots };
+  };
+
+  // Atomically apply user-confirmed AI organize actions
+  const applyAiOrganizePlan = (
+    selectedActions: OrganizeActionItem[],
+    plan: OrganizePlanResponse | null,
+    skillLabel?: string
+  ) => {
+    const appliedCount = selectedActions.filter(a => a.action !== 'keep').length;
+    const { finalTasks, affectedSnapshots } = buildOrganizedTasks(
+      tasksRef.current,
+      selectedActions
+    );
+
+    setTasks(prev => buildOrganizedTasks(prev, selectedActions).finalTasks);
+
     if (cloudStatus.isConfigured && currentUser) {
       batchSyncTasksToCloud(finalTasks);
     }
 
-    // Record aggregated operation log (Requirement 4)
+    const desc =
+      appliedCount > 0
+        ? `AI 智能整理：已应用 ${appliedCount} 项变更并按最新权重重排`
+        : 'AI 智能整理：已按最新紧迫度与截止时间重排待办';
+
     const logItem = recordOperation(
       'jev_auto_organize',
-      'Cherry 智能决策整理',
-      `综合优化了 ${affectedSnapshots.length} 项待办（智能重排、逾期顺延与沉淀）`,
+      'Cherry AI 智能整理',
+      plan?.adviceSummary ? `${desc}（${plan.adviceSummary}）` : desc,
       affectedSnapshots
     );
 
-    // Show lightweight Toast with inline button to view task list (Requirement 3)
+    const toastText =
+      appliedCount > 0
+        ? skillLabel
+          ? `${skillLabel}完成：已应用 ${appliedCount} 项 AI 整理`
+          : `AI 智能整理完成：已应用 ${appliedCount} 项变更`
+        : skillLabel
+          ? `${skillLabel}完成：已按优先级重排待办`
+          : '已按最新优先级完成待办重排';
+
     showToast(
-      skillLabel
-        ? `${skillLabel}整理完成：已优化 ${affectedSnapshots.length} 项待办`
-        : `Cherry 智能整理完成：已优化 ${affectedSnapshots.length} 项待办`,
+      toastText,
       '查看任务清单',
       () => {
         setSnapshotModalData({
           isOpen: true,
-          title: 'Cherry 智能整理任务清单',
+          title: 'Cherry AI 智能整理清单',
           description: logItem.description,
           timestamp: logItem.timestamp,
           tasks: logItem.taskSnapshots
@@ -1212,8 +1349,15 @@ export default function App() {
     }, isMetronome ? 1900 : 1500);
   };
 
-  const handleExecuteAutoOrganize = async (options: OrganizeOptions) => {
-    if (isSkillAttackRunningRef.current) return;
+  const handleConfirmAiOrganize = (
+    selectedActions: OrganizeActionItem[],
+    plan: OrganizePlanResponse | null
+  ) => {
+    setIsOrganizeConfirmOpen(false);
+    if (isSkillAttackRunningRef.current) {
+      applyAiOrganizePlan(selectedActions, plan);
+      return;
+    }
 
     if (activeSkin.dexId && activeSkin.skillName) {
       isSkillAttackRunningRef.current = true;
@@ -1244,7 +1388,7 @@ export default function App() {
       }, isMetronome ? 780 : 520);
 
       setTimeout(() => {
-        void applyAutoOrganize(options, label);
+        applyAiOrganizePlan(selectedActions, plan, label);
       }, isMetronome ? 920 : 680);
 
       setTimeout(() => {
@@ -1254,7 +1398,12 @@ export default function App() {
       return;
     }
 
-    await applyAutoOrganize(options);
+    applyAiOrganizePlan(selectedActions, plan);
+  };
+
+  // Companion popover organize trigger opens the AI preview & checkbox confirmation modal
+  const handleCompanionTriggerOrganize = (_options: OrganizeOptions) => {
+    handleOpenOrganizeModal();
   };
 
   // Reset to initial onboarding guide tasks
@@ -1851,7 +2000,8 @@ export default function App() {
         staleCount={analysis.cleanupList.length}
         rollForwardCount={rollForwardCandidates.length}
         isCompactMode={isCompactMode}
-        onConfirmOrganize={handleExecuteAutoOrganize}
+        onConfirmOrganize={handleCompanionTriggerOrganize}
+        onOpenConfirmModal={handleOpenOrganizeModal}
         isGestureActive={!!gestureData}
         isMagnetized={animalActiveTarget === 'complete'}
         isChomping={animalChompingTarget === 'complete'}
@@ -1931,16 +2081,16 @@ export default function App() {
         onLogout={handleLogout}
       />
 
-      {/* Jev Auto-Organize Secondary Confirmation Modal */}
+      {/* Jev AI Auto-Organize Preview & Confirmation Modal */}
       <JevOrganizeConfirmModal
         isOpen={isOrganizeConfirmOpen}
-        onClose={() => setIsOrganizeConfirmOpen(false)}
-        onConfirm={handleExecuteAutoOrganize}
+        onClose={handleCloseOrganizeModal}
         tasks={tasks}
-        adviceSummary={analysis.adviceSummary}
-        overdueCount={analysis.overdueCount}
-        staleCount={analysis.cleanupList.length}
-        rollForwardCount={rollForwardCandidates.length}
+        plan={organizePlan}
+        isLoading={isOrganizeLoading}
+        error={organizeError}
+        onRetry={fetchAiOrganizePlan}
+        onApplyPlan={handleConfirmAiOrganize}
       />
 
       {/* Global Operation Log History Modal */}

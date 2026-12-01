@@ -1,7 +1,8 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Mic, MicOff, ArrowUp, Sparkles, X, Clock, ListPlus, Target } from 'lucide-react';
+import { Mic, MicOff, ArrowUp, Sparkles, X, Clock, ListPlus, Target, Square } from 'lucide-react';
 import { splitTasksWithJev, evaluateWithJev, JevDecision } from '../utils/jev';
+import { encodeAudioBlobToWavBase64 } from '../utils/audioWav';
 import { TaskCategory, AiProviderType, GeminiModelId } from '../types';
 import { SPRING_FLUID, SPRING_SNAPPY } from '../design/motion';
 
@@ -40,6 +41,9 @@ export const FloatingInputBar: React.FC<FloatingInputBarProps> = ({
   const [isOpen, setIsOpen] = useState(false);
   const [inputText, setInputText] = useState('');
   const [isListening, setIsListening] = useState(false);
+  const [isTranscribing, setIsTranscribing] = useState(false);
+  const [recordingSeconds, setRecordingSeconds] = useState(0);
+  const [voiceMode, setVoiceMode] = useState<'speech' | 'recorder'>('speech');
   const [speechError, setSpeechError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const recognitionRef = useRef<any>(null);
@@ -177,12 +181,64 @@ export const FloatingInputBar: React.FC<FloatingInputBarProps> = ({
     aiConfig?.llmModel
   ]);
 
-  // Cleanup speech recognition on unmount
+  // Cleanup speech recognition & media recorder on unmount
   const manualSpeechStopRef = useRef(false);
   const hasSpeechResultRef = useRef(false);
+  const forceRecorderFallbackRef = useRef(false);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const audioChunksRef = useRef<BlobPart[]>([]);
+  const recordingTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const recorderCancelledRef = useRef(false);
+  const speechErrorTimerRef = useRef<NodeJS.Timeout | null>(null);
+
+  const showSpeechNotice = (msg: string, durationMs = 4500) => {
+    setSpeechError(msg);
+    if (speechErrorTimerRef.current) clearTimeout(speechErrorTimerRef.current);
+    speechErrorTimerRef.current = setTimeout(() => {
+      setSpeechError(null);
+      speechErrorTimerRef.current = null;
+    }, durationMs);
+  };
+
+  const cleanupMediaResources = () => {
+    if (recordingTimerRef.current) {
+      clearInterval(recordingTimerRef.current);
+      recordingTimerRef.current = null;
+    }
+    if (mediaStreamRef.current) {
+      mediaStreamRef.current.getTracks().forEach((track) => {
+        try {
+          track.stop();
+        } catch {}
+      });
+      mediaStreamRef.current = null;
+    }
+  };
+
+  const stopRecorder = (cancelOnly = false) => {
+    recorderCancelledRef.current = cancelOnly;
+    if (recordingTimerRef.current) {
+      clearInterval(recordingTimerRef.current);
+      recordingTimerRef.current = null;
+    }
+    const rec = mediaRecorderRef.current;
+    if (rec && rec.state !== 'inactive') {
+      try {
+        rec.stop();
+      } catch {
+        cleanupMediaResources();
+        setIsListening(false);
+      }
+    } else {
+      cleanupMediaResources();
+      setIsListening(false);
+    }
+  };
 
   useEffect(() => {
     return () => {
+      if (speechErrorTimerRef.current) clearTimeout(speechErrorTimerRef.current);
       if (recognitionRef.current) {
         try {
           recognitionRef.current.onstart = null;
@@ -190,39 +246,195 @@ export const FloatingInputBar: React.FC<FloatingInputBarProps> = ({
           recognitionRef.current.onerror = null;
           recognitionRef.current.onend = null;
           recognitionRef.current.abort();
-        } catch (e) {
-          // ignore
-        }
+        } catch {}
         recognitionRef.current = null;
       }
+      stopRecorder(true);
     };
   }, []);
 
-  // Setup Web Speech API for voice-to-text without repetitive duplication
-  const toggleListening = () => {
-    setSpeechError(null);
-    if (isListening) {
-      manualSpeechStopRef.current = true;
-      if (recognitionRef.current) {
-        try {
-          recognitionRef.current.stop();
-        } catch (e) {
-          // ignore
-        }
-      }
-      setIsListening(false);
+  const startMediaRecorderSession = async () => {
+    if (typeof window !== 'undefined' && !window.isSecureContext) {
+      showSpeechNotice('当前为非 HTTPS 环境（如局域网 IP），浏览器禁止调用麦克风，请使用 HTTPS 访问或键盘语音输入。');
       return;
     }
 
-    const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-    if (!SpeechRecognition) {
-      setSpeechError('当前浏览器不支持网页语音识别，可使用系统键盘语音或直接打字输入。');
-      setTimeout(() => setSpeechError(null), 4000);
+    if (
+      typeof navigator === 'undefined' ||
+      !navigator.mediaDevices?.getUserMedia ||
+      typeof MediaRecorder === 'undefined'
+    ) {
+      showSpeechNotice('当前浏览器不支持麦克风录音接口，请使用手机输入法语音或直接打字。');
       return;
     }
 
     try {
-      // 清理旧实例并剥离事件监听，防止异步 abort() 回调冲撞新建会话导致安卓 Edge 报 aborted
+      baseTextRef.current = inputTextRef.current;
+      recorderCancelledRef.current = false;
+      audioChunksRef.current = [];
+
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+      });
+      mediaStreamRef.current = stream;
+
+      const candidateMimes = [
+        'audio/webm;codecs=opus',
+        'audio/webm',
+        'audio/mp4',
+        'audio/ogg;codecs=opus',
+      ];
+      const chosenMime =
+        typeof MediaRecorder.isTypeSupported === 'function'
+          ? candidateMimes.find((m) => MediaRecorder.isTypeSupported(m)) || ''
+          : '';
+
+      const recorder = chosenMime
+        ? new MediaRecorder(stream, { mimeType: chosenMime })
+        : new MediaRecorder(stream);
+
+      mediaRecorderRef.current = recorder;
+      setVoiceMode('recorder');
+      setRecordingSeconds(0);
+      setIsListening(true);
+      if (!isOpen) setIsOpen(true);
+
+      if (document.activeElement instanceof HTMLElement) {
+        document.activeElement.blur();
+      }
+
+      recorder.ondataavailable = (ev: BlobEvent) => {
+        if (ev.data && ev.data.size > 0) {
+          audioChunksRef.current.push(ev.data);
+        }
+      };
+
+      recorder.onstop = async () => {
+        const chunks = audioChunksRef.current.slice();
+        audioChunksRef.current = [];
+        mediaRecorderRef.current = null;
+        cleanupMediaResources();
+        setIsListening(false);
+        setRecordingSeconds(0);
+
+        if (recorderCancelledRef.current || chunks.length === 0) {
+          return;
+        }
+
+        const recordedBlob = new Blob(chunks, {
+          type: recorder.mimeType || chosenMime || 'audio/webm',
+        });
+        if (recordedBlob.size < 400) {
+          showSpeechNotice('录音时间太短，请再试一次。');
+          return;
+        }
+
+        setIsTranscribing(true);
+        try {
+          const encoded = await encodeAudioBlobToWavBase64(recordedBlob);
+          const res = await fetch('/api/speech/transcribe', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              audioBase64: encoded.base64,
+              format: encoded.format,
+              mimeType: encoded.mimeType,
+              provider: aiConfig?.provider,
+              geminiApiKey: aiConfig?.geminiApiKey,
+              geminiModel: aiConfig?.geminiModel,
+              llmBaseUrl: aiConfig?.llmBaseUrl,
+              llmApiKey: aiConfig?.llmApiKey,
+              llmModel: aiConfig?.llmModel,
+            }),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            showSpeechNotice(data?.error || `语音转写失败 (${res.status})`, 5200);
+            return;
+          }
+          const spoken = (data?.text || '').trim();
+          if (!spoken) {
+            showSpeechNotice('未识别到清晰人声，请靠近麦克风重试。');
+            return;
+          }
+          const base = baseTextRef.current.trim();
+          setInputText(base ? `${base} ${spoken}` : spoken);
+        } catch (err: any) {
+          console.warn('Speech transcribe request failed:', err);
+          showSpeechNotice('语音转写请求失败，请检查网络或使用键盘语音输入。');
+        } finally {
+          setIsTranscribing(false);
+        }
+      };
+
+      recorder.start(250);
+      recordingTimerRef.current = setInterval(() => {
+        setRecordingSeconds((prev) => {
+          const next = prev + 1;
+          if (next >= 30) {
+            stopRecorder(false);
+          }
+          return next;
+        });
+      }, 1000);
+    } catch (err: any) {
+      cleanupMediaResources();
+      setIsListening(false);
+      const errName = err?.name || '';
+      if (errName === 'NotAllowedError' || errName === 'PermissionDeniedError') {
+        showSpeechNotice('浏览器未允许使用麦克风，请在地址栏权限弹窗中点击允许。');
+      } else if (errName === 'NotFoundError' || errName === 'DevicesNotFoundError') {
+        showSpeechNotice('未检测到可用的麦克风硬件。');
+      } else {
+        showSpeechNotice(`无法开启录音: ${err?.message || errName || '设备被占用'}`);
+      }
+    }
+  };
+
+  // Setup Dual-Engine Voice-to-Text:
+  // 1) PC 桌面端优先 Web Speech 实时听写（若遇 aborted/network 自动无缝切换录音转写）
+  // 2) Android / 平板 / iPad Edge 直接采用 MediaRecorder 录音 + 服务端智能转写（绕过移动端 Edge 系统语音服务缺失）
+  const toggleListening = async () => {
+    if (isTranscribing) return;
+    setSpeechError(null);
+
+    if (isListening) {
+      if (voiceMode === 'recorder' || mediaRecorderRef.current) {
+        stopRecorder(false);
+      } else {
+        manualSpeechStopRef.current = true;
+        if (recognitionRef.current) {
+          try {
+            recognitionRef.current.stop();
+          } catch {}
+        }
+        setIsListening(false);
+      }
+      return;
+    }
+
+    if (typeof window !== 'undefined' && !window.isSecureContext) {
+      showSpeechNotice('非 HTTPS 环境（如局域网 IP）会禁止网页使用麦克风，请通过 https:// 访问或使用键盘语音输入。');
+      return;
+    }
+
+    const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+    const isMobileOrTabletEdge =
+      /Android|EdgA|EdgiOS/i.test(ua) ||
+      (/Mobile|Tablet|iPad/i.test(ua) && /Edg/i.test(ua)) ||
+      (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 1 && /Edg/i.test(ua));
+
+    if (forceRecorderFallbackRef.current || isMobileOrTabletEdge || !SpeechRecognition) {
+      await startMediaRecorderSession();
+      return;
+    }
+
+    try {
       if (recognitionRef.current) {
         const oldRec = recognitionRef.current;
         recognitionRef.current = null;
@@ -232,21 +444,17 @@ export const FloatingInputBar: React.FC<FloatingInputBarProps> = ({
           oldRec.onerror = null;
           oldRec.onend = null;
           oldRec.abort();
-        } catch (e) {
-          // ignore
-        }
+        } catch {}
       }
 
       manualSpeechStopRef.current = false;
       hasSpeechResultRef.current = false;
       baseTextRef.current = inputText;
+      setVoiceMode('speech');
 
-      const isMobileUa =
-        typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
-
+      const isMobileUa = /Android|iPhone|iPad|iPod|Mobile/i.test(ua);
       const recognition = new SpeechRecognition();
       recognition.lang = 'zh-CN';
-      // 安卓 Edge / 移动端 WebView 对 continuous = true 支持不完整，开启单句识别可显著避免 aborted
       recognition.continuous = !isMobileUa;
       recognition.interimResults = true;
       recognition.maxAlternatives = 1;
@@ -257,7 +465,6 @@ export const FloatingInputBar: React.FC<FloatingInputBarProps> = ({
         if (!isOpen) setIsOpen(true);
       };
 
-      // Correctly compute speech text from total session results to prevent duplication
       recognition.onresult = (event: any) => {
         if (recognitionRef.current !== recognition) return;
         hasSpeechResultRef.current = true;
@@ -286,22 +493,27 @@ export const FloatingInputBar: React.FC<FloatingInputBarProps> = ({
         const errCode = event?.error;
         console.warn('Speech error:', errCode);
 
-        if (errCode === 'not-allowed' || errCode === 'service-not-allowed') {
-          setSpeechError('麦克风或系统语音权限未开启，请检查浏览器权限或使用键盘语音输入。');
+        // 若 Web Speech 因系统云服务缺失/网络阻断报 aborted/network/service-not-allowed，自动无缝切换到标准录音转写模式
+        if (
+          (errCode === 'aborted' || errCode === 'network' || errCode === 'service-not-allowed') &&
+          !manualSpeechStopRef.current &&
+          !hasSpeechResultRef.current
+        ) {
+          recognitionRef.current = null;
+          setIsListening(false);
+          forceRecorderFallbackRef.current = true;
+          void startMediaRecorderSession();
+          return;
+        }
+
+        if (errCode === 'not-allowed') {
+          showSpeechNotice('麦克风权限未开启，请在浏览器地址栏允许麦克风权限。');
         } else if (errCode === 'audio-capture') {
-          setSpeechError('未检测到可用麦克风设备，请检查录音设备占用情况。');
-        } else if (errCode === 'network') {
-          setSpeechError('在线语音服务连接失败，请检查网络或使用系统输入法语音。');
-        } else if (errCode === 'aborted') {
-          // 主动结束、已拿到识别文本或系统语音弹窗正常收起时不弹出误导性报错
-          if (!manualSpeechStopRef.current && !hasSpeechResultRef.current) {
-            setSpeechError('当前浏览器语音服务被中断或暂不可用，可使用系统键盘语音直接输入。');
-          }
-        } else if (errCode !== 'no-speech') {
-          setSpeechError(`语音识别提示: ${errCode}`);
+          showSpeechNotice('未检测到可用麦克风设备，请检查录音设备占用情况。');
+        } else if (errCode !== 'no-speech' && errCode !== 'aborted') {
+          showSpeechNotice(`语音识别提示: ${errCode}`);
         }
         setIsListening(false);
-        setTimeout(() => setSpeechError(null), 4000);
       };
 
       recognition.onend = () => {
@@ -311,30 +523,30 @@ export const FloatingInputBar: React.FC<FloatingInputBarProps> = ({
       };
 
       recognitionRef.current = recognition;
-      // 防止触发软键盘弹出抢占安卓麦克风焦点
       if (document.activeElement instanceof HTMLElement) {
         document.activeElement.blur();
       }
       recognition.start();
     } catch (err: any) {
-      console.warn('Failed to start speech recognition:', err);
-      setSpeechError('无法启动语音识别服务，请改用键盘语音或打字输入。');
-      setIsListening(false);
-      setTimeout(() => setSpeechError(null), 4000);
+      console.warn('Failed to start speech recognition, switching to recorder:', err);
+      forceRecorderFallbackRef.current = true;
+      await startMediaRecorderSession();
     }
   };
 
   const handleSubmit = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    if (!inputText.trim() || isProcessing) return;
+    if (!inputText.trim() || isProcessing || isTranscribing) return;
 
-    if (recognitionRef.current && isListening) {
-      try {
-        recognitionRef.current.stop();
-      } catch (e) {
-        // ignore
+    if (isListening) {
+      if (voiceMode === 'recorder' || mediaRecorderRef.current) {
+        stopRecorder(true);
+      } else if (recognitionRef.current) {
+        try {
+          recognitionRef.current.stop();
+        } catch {}
+        setIsListening(false);
       }
-      setIsListening(false);
     }
 
     const textToSubmit = inputText.trim();
@@ -361,10 +573,10 @@ export const FloatingInputBar: React.FC<FloatingInputBarProps> = ({
   };
 
   useEffect(() => {
-    if (isOpen && !isListening && inputRef.current) {
+    if (isOpen && !isListening && !isTranscribing && inputRef.current) {
       inputRef.current.focus();
     }
-  }, [isOpen, isListening]);
+  }, [isOpen, isListening, isTranscribing]);
 
   return (
     <div className="fixed bottom-4 inset-x-0 mx-auto max-w-[460px] px-3 sm:px-4 z-40">
@@ -508,10 +720,18 @@ export const FloatingInputBar: React.FC<FloatingInputBarProps> = ({
               value={inputText}
               onFocus={() => setIsOpen(true)}
               onChange={(e) => setInputText(e.target.value)}
-              placeholder={isListening ? '正在倾听您的语音...' : '自然语言添加，如：下午3点开会 #工作'}
-              disabled={isProcessing}
+              placeholder={
+                isTranscribing
+                  ? '正在将语音转为文字...'
+                  : isListening
+                    ? voiceMode === 'recorder'
+                      ? `正在录音 (${recordingSeconds}s)，说完点右侧按钮结束...`
+                      : '正在倾听您的语音...'
+                    : '自然语言添加，如：下午3点开会 #工作'
+              }
+              disabled={isProcessing || isTranscribing}
               className={`w-full bg-transparent text-sm text-[var(--text-main)] placeholder:text-[var(--text-faint)] outline-none pr-7 py-1.5 transition-colors ${
-                isListening ? 'animate-pulse font-medium' : ''
+                isListening || isTranscribing ? 'animate-pulse font-medium' : ''
               }`}
             />
             {inputText && (
@@ -532,17 +752,39 @@ export const FloatingInputBar: React.FC<FloatingInputBarProps> = ({
           <button
             type="button"
             onClick={toggleListening}
+            disabled={isTranscribing}
             className={`relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-all cursor-pointer ${
-              isListening
-                ? 'bg-[var(--accent-cherry)] text-white shadow-md animate-pulse'
-                : 'bg-[var(--chip-bg)] text-[var(--text-sub)] hover:text-[var(--text-main)] hover:bg-[var(--chip-hover)] border-[0.5px] border-[var(--border-hairline)]'
+              isTranscribing
+                ? 'bg-[var(--accent-sky)]/20 text-[var(--accent-sky)] border-[0.5px] border-[var(--accent-sky)]/40 cursor-wait'
+                : isListening
+                  ? 'bg-[var(--accent-cherry)] text-white shadow-md animate-pulse'
+                  : 'bg-[var(--chip-bg)] text-[var(--text-sub)] hover:text-[var(--text-main)] hover:bg-[var(--chip-hover)] border-[0.5px] border-[var(--border-hairline)]'
             }`}
-            title={isListening ? '点击停止语音输入' : '语音转文字输入'}
+            title={
+              isTranscribing
+                ? '正在转写语音...'
+                : isListening
+                  ? voiceMode === 'recorder'
+                    ? '点击结束录音并转文字'
+                    : '点击停止语音输入'
+                  : '语音转文字输入'
+            }
           >
-            {isListening ? (
-              <MicOff className="w-4 h-4 stroke-[1.65]" />
+            {isTranscribing ? (
+              <Sparkles className="w-4 h-4 stroke-[1.65] animate-spin" />
+            ) : isListening ? (
+              voiceMode === 'recorder' ? (
+                <Square className="w-3.5 h-3.5 fill-current" />
+              ) : (
+                <MicOff className="w-4 h-4 stroke-[1.65]" />
+              )
             ) : (
               <Mic className="w-4 h-4 stroke-[1.65]" />
+            )}
+            {isListening && voiceMode === 'recorder' && (
+              <span className="absolute -top-2 -right-1.5 px-1 rounded-full bg-[var(--accent-cherry)] text-[9px] font-semibold text-white tabular-nums border border-white/40 leading-tight">
+                {recordingSeconds}s
+              </span>
             )}
           </button>
 

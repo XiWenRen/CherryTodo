@@ -11,16 +11,18 @@ import {
   callGeminiStructuredProvider,
   callOpenAICompatibleProvider,
   extractExplicitHashTags,
+  normalizeGeminiModel,
   resolveEffectiveProvider,
   validateExternalUrl
 } from "../llm/providers.js";
 import { solveTemporalAndSchedule } from "../llm/temporalSolver.js";
+import { generateAiOrganizePlan } from "../llm/organizer.js";
 import {
   buildEvaluationCacheKey,
   getCachedEvaluation,
   setCachedEvaluation
 } from "../llm/cache.js";
-import { AiProviderType } from "../llm/types.js";
+import { AiProviderType, OrganizeTaskInput } from "../llm/types.js";
 
 /**
  * Lightweight deterministic tag helper used only for offline/non-LLM fallback.
@@ -112,9 +114,9 @@ export async function handleJevEvaluate(req: any, res: any) {
     // Build cache key (skip cache on explicit test probes)
     const activeModelLabel =
       effectiveProvider === "gemini"
-        ? (geminiModel || process.env.GEMINI_MODEL || "gemini-2.5-flash-lite")
+        ? normalizeGeminiModel(geminiModel)
         : effectiveProvider === "openai-compatible"
-          ? (llmModel || process.env.LLM_MODEL || "qwen-turbo")
+          ? (llmModel || process.env.LLM_MODEL || "qwen-flash")
           : effectiveProvider === "jev"
             ? "jev-latest"
             : "local";
@@ -209,7 +211,8 @@ export async function handleJevEvaluate(req: any, res: any) {
           extraction.category,
           extraction.urgencyLevel,
           referenceDate,
-          existingSchedule
+          existingSchedule,
+          text
         );
 
         for (const tag of extraction.tags) {
@@ -219,7 +222,7 @@ export async function handleJevEvaluate(req: any, res: any) {
         }
 
         const sourceLabel = usedProvider === "gemini"
-          ? "gemini-2.5-structured"
+          ? "gemini-structured"
           : "openai-compatible-structured";
 
         const responseBody = {
@@ -658,4 +661,108 @@ export function handleJevTagLedger(req: any, res: any) {
     stats: ledger.getStats(),
     tags: ledger.getAllTags()
   });
+}
+
+/**
+ * Handle Single-Shot Batch AI Organize Endpoint (POST /api/jev/organize)
+ */
+export async function handleJevOrganize(req: any, res: any) {
+  const requestStart = Date.now();
+  res.setHeader("Access-Control-Allow-Origin", "*");
+  res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
+
+  if (req.method === "OPTIONS") {
+    return res.status(200).end();
+  }
+
+  if (req.method !== "POST") {
+    return res.status(405).json({ error: "Method not allowed" });
+  }
+
+  try {
+    const {
+      tasks,
+      provider,
+      geminiApiKey,
+      geminiModel,
+      llmBaseUrl,
+      llmApiKey,
+      llmModel,
+      clientNowIso
+    } = req.body || {};
+
+    if (!Array.isArray(tasks)) {
+      return res.status(400).json({ error: "Missing or invalid 'tasks' array" });
+    }
+
+    const parsedRef = clientNowIso ? new Date(clientNowIso) : new Date();
+    const referenceDate = !isNaN(parsedRef.getTime()) ? parsedRef : new Date();
+
+    // SSRF guard when client supplies custom OpenAI-compatible llmBaseUrl
+    let validatedLlmBaseUrl: string | undefined;
+    let activeLlmApiKey: string | undefined =
+      typeof llmApiKey === "string" && llmApiKey.trim() ? llmApiKey.trim() : undefined;
+
+    if (llmBaseUrl && typeof llmBaseUrl === "string" && llmBaseUrl.trim()) {
+      if (!activeLlmApiKey) {
+        return res.status(403).json({
+          error: "安全拦截：客户端自定义 OpenAI 兼容接口地址时必须同时提供专属 API Key"
+        });
+      }
+      const urlCheck = validateExternalUrl(llmBaseUrl);
+      if (!urlCheck.valid || !urlCheck.normalized) {
+        return res.status(403).json({ error: urlCheck.error || "无效的接口地址" });
+      }
+      validatedLlmBaseUrl = urlCheck.normalized;
+    }
+
+    const plan = await generateAiOrganizePlan(tasks as OrganizeTaskInput[], {
+      provider: (provider as AiProviderType) || undefined,
+      geminiApiKey: typeof geminiApiKey === "string" ? geminiApiKey : undefined,
+      geminiModel: typeof geminiModel === "string" ? geminiModel : undefined,
+      llmBaseUrl: validatedLlmBaseUrl,
+      llmBaseUrlFromClient: Boolean(validatedLlmBaseUrl),
+      llmApiKey: activeLlmApiKey,
+      llmModel: typeof llmModel === "string" ? llmModel : undefined,
+      referenceDate
+    });
+
+    writeJevLogEntry({
+      triggerType: "ai_organize",
+      inputText: `batch_organize(${tasks.length} tasks)`,
+      targetEndpoint: `${plan.provider}:${plan.model || plan.source}`,
+      apiKeyMasked: maskSecret(
+        plan.provider === "gemini"
+          ? (geminiApiKey || process.env.GEMINI_API_KEY)
+          : plan.provider === "openai-compatible"
+            ? (activeLlmApiKey || process.env.LLM_API_KEY)
+            : undefined
+      ),
+      status: plan.provider === "fallback" ? "FALLBACK (Cherry Local Organize)" : "SUCCESS",
+      statusCode: 200,
+      durationMs: plan.durationMs,
+      result: {
+        adviceSummary: plan.adviceSummary,
+        actionsCount: plan.actions.length,
+        duplicatePairsCount: plan.duplicatePairs.length,
+        source: plan.source
+      }
+    });
+
+    return res.json(plan);
+  } catch (err: any) {
+    console.error("Server organize error:", err);
+    writeJevLogEntry({
+      triggerType: "ai_organize",
+      inputText: "batch_organize(error)",
+      targetEndpoint: "organize",
+      apiKeyMasked: "(error)",
+      status: "FAILED",
+      statusCode: 500,
+      durationMs: Date.now() - requestStart,
+      error: err?.message || String(err)
+    });
+    return res.status(500).json({ error: err?.message || "Internal organize error" });
+  }
 }

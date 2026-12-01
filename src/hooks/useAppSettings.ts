@@ -23,15 +23,21 @@ export function useAppSettings() {
         const endpoint = (!parsed.jevEndpoint || parsed.jevEndpoint.includes('ai-gateway.vercel.sh'))
           ? 'https://api.typesafe.ai/v1/systemone'
           : parsed.jevEndpoint;
+        const migratedGeminiModel =
+          parsed.geminiModel === 'gemini-2.5-flash-lite'
+            ? 'gemini-3.5-flash-lite'
+            : parsed.geminiModel === 'gemini-2.5-flash'
+              ? 'gemini-3.5-flash'
+              : (parsed.geminiModel || 'gemini-3.5-flash-lite');
         return {
           theme: 'obsidian',
           aiProvider: 'auto',
-          geminiModel: 'gemini-2.5-flash-lite',
           geminiApiKey: '',
           llmBaseUrl: '',
           llmApiKey: '',
           llmModel: '',
           ...parsed,
+          geminiModel: migratedGeminiModel,
           jevEndpoint: endpoint,
           jevApiKey: parsed.jevApiKey || (import.meta.env.VITE_JEV_API_KEY as string) || '',
           allowFallback: parsed.allowFallback ?? false
@@ -42,7 +48,7 @@ export function useAppSettings() {
     }
     return {
       aiProvider: 'auto',
-      geminiModel: 'gemini-2.5-flash-lite',
+      geminiModel: 'gemini-3.5-flash-lite',
       geminiApiKey: '',
       llmBaseUrl: '',
       llmApiKey: '',
