@@ -1,14 +1,7 @@
 import React, { useSyncExternalStore } from 'react';
 import { ICompanionTheme, ISkinPlugin, CompanionRenderProps, CompanionStageProps } from './types';
-import {
-  PikachuSkin,
-  BulbasaurSkin,
-  CharmanderSkin,
-  SquirtleSkin,
-  EeveeSkin,
-  PsyduckSkin,
-  TogepiSkin,
-} from './packs/PokemonSkins';
+import { ALL_BUILTIN_POKEMON_SKINS, PikachuSkin } from './packs/PokemonSkins';
+import { pokemonUnlockService } from './pokemonUnlock';
 import { LottieCompanionWidget } from '../../components/companions/LottieCompanionWidget';
 
 const STORAGE_KEY_ACTIVE_SKIN = 'jev_cherry_active_skin_id_v1';
@@ -183,7 +176,23 @@ class CompanionRegistryService {
   }
 
   getActiveTheme(): ICompanionTheme {
-    return this.themes.get(this.activeThemeId) || PikachuSkin;
+    const candidate = this.themes.get(this.activeThemeId);
+    if (candidate && pokemonUnlockService.isUnlocked(candidate)) {
+      return candidate;
+    }
+    const unlockedIds = pokemonUnlockService.getState().unlockedIds;
+    for (const id of unlockedIds) {
+      const unlockedTheme = this.themes.get(id);
+      if (unlockedTheme && pokemonUnlockService.isUnlocked(unlockedTheme)) {
+        return unlockedTheme;
+      }
+    }
+    return PikachuSkin;
+  }
+
+  isActiveThemeUnlocked(): boolean {
+    const active = this.getActiveTheme();
+    return pokemonUnlockService.isUnlocked(active);
   }
 
   // 保持旧接口兼容
@@ -192,17 +201,19 @@ class CompanionRegistryService {
   }
 
   getActiveThemeId(): string {
-    return this.activeThemeId;
+    return this.getActiveTheme().id;
   }
 
   // 保持旧接口兼容
   getActiveSkinId(): string {
-    return this.activeThemeId;
+    return this.getActiveThemeId();
   }
 
   setTheme(themeId: string): boolean {
     const resolvedId = LEGACY_SKIN_ID_MAP[themeId] || themeId;
-    if (!this.themes.has(resolvedId)) return false;
+    const target = this.themes.get(resolvedId);
+    if (!target) return false;
+    if (!pokemonUnlockService.isUnlocked(target)) return false;
     this.activeThemeId = resolvedId;
     try {
       localStorage.setItem(STORAGE_KEY_COMPANION_THEME, resolvedId);
@@ -244,15 +255,7 @@ class CompanionRegistryService {
 }
 
 const GLOBAL_REGISTRY_KEY = '__CHERRY_COMPANION_REGISTRY_V1__';
-const builtinThemes: ICompanionTheme[] = [
-  PikachuSkin,
-  BulbasaurSkin,
-  CharmanderSkin,
-  SquirtleSkin,
-  EeveeSkin,
-  PsyduckSkin,
-  TogepiSkin,
-];
+const builtinThemes: ICompanionTheme[] = ALL_BUILTIN_POKEMON_SKINS;
 
 function getOrCreateCompanionRegistry(): CompanionRegistryService {
   const g = globalThis as Record<string, any>;
@@ -271,6 +274,8 @@ export const skinRegistry = companionRegistry;
 
 const subscribeRegistry = (listener: () => void) => companionRegistry.subscribe(listener);
 const getRegistrySnapshot = () => companionRegistry.getVersion();
+const subscribeUnlock = (listener: () => void) => pokemonUnlockService.subscribe(listener);
+const getUnlockSnapshot = () => pokemonUnlockService.getVersion();
 
 /**
  * React Hook: 监听当前浮窗伴侣主题变化，支持在任意组件中热切换
@@ -279,27 +284,33 @@ export function useActiveCompanionTheme(): {
   activeTheme: ICompanionTheme;
   allThemes: ICompanionTheme[];
   activeThemeId: string;
+  isActiveThemeUnlocked: boolean;
   setTheme: (themeId: string) => boolean;
   // 保持旧接口兼容
   activeSkin: ICompanionTheme;
   allSkins: ICompanionTheme[];
   activeSkinId: string;
+  isActiveSkinUnlocked: boolean;
   setSkin: (skinId: string) => boolean;
 } {
   useSyncExternalStore(subscribeRegistry, getRegistrySnapshot, getRegistrySnapshot);
+  useSyncExternalStore(subscribeUnlock, getUnlockSnapshot, getUnlockSnapshot);
   const activeTheme = companionRegistry.getActiveTheme();
   const activeThemeId = companionRegistry.getActiveThemeId();
+  const isActiveThemeUnlocked = companionRegistry.isActiveThemeUnlocked();
   const allThemes = companionRegistry.getAllThemes();
 
   return {
     activeTheme,
     allThemes,
     activeThemeId,
+    isActiveThemeUnlocked,
     setTheme: (id: string) => companionRegistry.setTheme(id),
     // 兼容属性
     activeSkin: activeTheme,
     allSkins: allThemes,
     activeSkinId: activeThemeId,
+    isActiveSkinUnlocked: isActiveThemeUnlocked,
     setSkin: (id: string) => companionRegistry.setTheme(id),
   };
 }

@@ -4,7 +4,8 @@ import { TaskItem as ITaskItem } from '../types';
 import { CardRect } from './TaskItem';
 import { CherryIcon } from './CherryIcon';
 import { useActiveSkin } from '../plugins/skins/SkinRegistry';
-import { playCherryChompSound, playCherryThrowSound } from '../utils/cherryAudio';
+import { playCherryThrowSound } from '../utils/cherryAudio';
+import { playPokemonFeedSound } from '../utils/pokemonAudio';
 import { SPRING_FLUID } from '../design/motion';
 
 export type GestureActionType = 'none' | 'delete' | 'defer' | 'planning' | 'complete';
@@ -52,7 +53,11 @@ export const TaskGestureOverlay: React.FC<TaskGestureOverlayProps> = ({
   onTargetChange,
   onChompChange
 }) => {
-  const { activeSkin } = useActiveSkin();
+  const { activeSkin, isActiveSkinUnlocked } = useActiveSkin();
+  const activeDexIdRef = useRef<number | undefined>(isActiveSkinUnlocked ? activeSkin.dexId : undefined);
+  useEffect(() => {
+    activeDexIdRef.current = isActiveSkinUnlocked ? activeSkin.dexId : undefined;
+  }, [isActiveSkinUnlocked, activeSkin.dexId]);
 
   const [cherryPos, setCherryPos] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [isMorphedToCherry, setIsMorphedToCherry] = useState(false);
@@ -247,7 +252,7 @@ export const TaskGestureOverlay: React.FC<TaskGestureOverlayProps> = ({
         } else {
           // 命中悬浮球嘴部！
           onChompChangeRef.current?.('complete');
-          playCherryChompSound();
+          playPokemonFeedSound(activeDexIdRef.current);
           if (typeof navigator !== 'undefined' && navigator.vibrate) {
             try {
               navigator.vibrate([18, 28, 18]);

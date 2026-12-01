@@ -453,7 +453,7 @@ const OfficialPokemonPet: React.FC<PokemonPetProps & OfficialPokemonConfig> = ({
   );
 };
 
-const OfficialPokemonIcon: React.FC<PokemonIconProps & { dexId: number; name: string }> = ({
+export const OfficialPokemonIcon: React.FC<PokemonIconProps & { dexId: number; name: string }> = ({
   dexId,
   name,
   size = 36,
