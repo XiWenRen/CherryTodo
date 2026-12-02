@@ -119,6 +119,8 @@ export interface OrganizePlanResponse {
   durationMs: number;
 }
 
+import type { PokemonVoiceLocale } from './i18n/pokemonVoice';
+
 export type AppTheme = 'obsidian' | 'paper' | 'sand' | 'mist';
 
 export interface AppSettings {
@@ -138,4 +140,5 @@ export interface AppSettings {
   cherryDurationMinutes?: number; // 樱桃时钟默认时长（分钟），默认25
   cherrySoundEnabled?: boolean;  // 樱桃时钟到期提示音，默认开启
   allowFallback?: boolean; // 是否允许降级到 Cherry 本地引擎（默认关闭）
+  pokemonVoiceLocale?: PokemonVoiceLocale; // 宝可梦伴侣语音语言（默认日文原版 'ja'）
 }

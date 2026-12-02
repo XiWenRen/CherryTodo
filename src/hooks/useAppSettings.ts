@@ -1,5 +1,10 @@
 import { useState, useEffect, useCallback } from 'react';
 import { AppSettings, AppTheme } from '../types';
+import {
+  DEFAULT_POKEMON_VOICE_LOCALE,
+  normalizePokemonVoiceLocale,
+  setPokemonVoiceLocale,
+} from '../i18n/pokemonVoice';
 
 export const STORAGE_KEY_SETTINGS = 'jev_minimal_todo_settings_v1';
 
@@ -40,7 +45,8 @@ export function useAppSettings() {
           geminiModel: migratedGeminiModel,
           jevEndpoint: endpoint,
           jevApiKey: parsed.jevApiKey || (import.meta.env.VITE_JEV_API_KEY as string) || '',
-          allowFallback: parsed.allowFallback ?? false
+          allowFallback: parsed.allowFallback ?? false,
+          pokemonVoiceLocale: normalizePokemonVoiceLocale(parsed.pokemonVoiceLocale)
         };
       }
     } catch (e) {
@@ -60,7 +66,8 @@ export function useAppSettings() {
       widgetWidth: 'compact',
       showCompleted: true,
       theme: 'obsidian',
-      allowFallback: false
+      allowFallback: false,
+      pokemonVoiceLocale: DEFAULT_POKEMON_VOICE_LOCALE
     };
   });
 
@@ -70,6 +77,12 @@ export function useAppSettings() {
     document.documentElement.setAttribute('data-theme', currentTheme);
     document.body.setAttribute('data-theme', currentTheme);
   }, [settings.theme]);
+
+  // Sync i18n Pokémon voice locale preference
+  useEffect(() => {
+    const resolved = setPokemonVoiceLocale(settings.pokemonVoiceLocale);
+    document.documentElement.setAttribute('data-pokemon-voice-locale', resolved);
+  }, [settings.pokemonVoiceLocale]);
 
   // Save settings to localStorage
   const handleSaveSettings = useCallback((newSettings: AppSettings) => {

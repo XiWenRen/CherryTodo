@@ -31,8 +31,16 @@ import { playCherryCompletionChime } from './CherryClockModal';
 import { useActiveSkin, companionRegistry } from '../plugins/skins/SkinRegistry';
 import {
   usePokemonUnlock,
+  pokemonUnlockService,
   RARITY_TIER_MAP,
 } from '../plugins/skins/pokemonUnlock';
+import {
+  POKEMON_VOICE_LOCALE_OPTIONS,
+  PokemonVoiceLocale,
+  normalizePokemonVoiceLocale,
+  setPokemonVoiceLocale,
+} from '../i18n/pokemonVoice';
+import { playPokemonDefaultCry } from '../utils/pokemonAudio';
 import { CherryIcon } from './CherryIcon';
 import { BACKDROP_VARIANTS, SHEET_VARIANTS, SPRING_SNAPPY } from '../design/motion';
 
@@ -96,6 +104,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [cherryDuration, setCherryDuration] = useState<number>(settings.cherryDurationMinutes || 25);
   const [cherrySound, setCherrySound] = useState<boolean>(settings.cherrySoundEnabled ?? true);
   const [allowFallback, setAllowFallback] = useState<boolean>(settings.allowFallback ?? false);
+  const [voiceLocale, setVoiceLocale] = useState<PokemonVoiceLocale>(
+    normalizePokemonVoiceLocale(settings.pokemonVoiceLocale)
+  );
+
+  useEffect(() => {
+    setVoiceLocale(normalizePokemonVoiceLocale(settings.pokemonVoiceLocale));
+  }, [isOpen, settings.pokemonVoiceLocale]);
   const [showKey, setShowKey] = useState(false);
   const [testStatus, setTestStatus] = useState<'idle' | 'testing' | 'success' | 'failed'>('idle');
   const [testMessage, setTestMessage] = useState<string>('');
@@ -197,9 +212,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       jevEndpoint: endpoint.trim(),
       cherryDurationMinutes: cherryDuration,
       cherrySoundEnabled: cherrySound,
-      allowFallback
+      allowFallback,
+      pokemonVoiceLocale: voiceLocale
     });
     onClose();
+  };
+
+  const handleChangeVoiceLocale = (nextLocale: PokemonVoiceLocale) => {
+    setVoiceLocale(nextLocale);
+    setPokemonVoiceLocale(nextLocale);
+    onSaveSettings({
+      ...settings,
+      pokemonVoiceLocale: nextLocale,
+    });
   };
 
   return (
@@ -762,8 +787,54 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </div>
                 )}
 
+                {/* 宝可梦伴侣语音语言 (i18n) */}
+                <div className="p-2.5 rounded-xl bg-[var(--bg-card)]/80 border border-[var(--border-hairline)] space-y-2">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div className="flex items-center gap-1.5 text-[11px] font-medium text-[var(--text-main)]">
+                      <Volume2 className="w-3.5 h-3.5 text-orange-400" />
+                      <span>语音配音 (i18n)</span>
+                    </div>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      {POKEMON_VOICE_LOCALE_OPTIONS.map((opt) => {
+                        const active = voiceLocale === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            disabled={!opt.available}
+                            onClick={() => opt.available && handleChangeVoiceLocale(opt.id)}
+                            title={opt.description}
+                            className={`px-2 py-0.5 rounded-md text-[10.5px] font-medium border transition-all ${
+                              !opt.available
+                                ? 'bg-[var(--chip-bg)]/50 text-[var(--text-faint)] border-[var(--border-hairline)] opacity-60 cursor-not-allowed'
+                                : active
+                                  ? 'bg-orange-500/15 text-orange-400 border-orange-500/40 shadow-sm cursor-pointer'
+                                  : 'bg-[var(--chip-bg)] text-[var(--text-sub)] border-[var(--border-hairline)] hover:border-[var(--border-medium)] cursor-pointer'
+                            }`}
+                          >
+                            {opt.shortLabel}
+                          </button>
+                        );
+                      })}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const currentSkin = allSkins.find((s) => s.id === activeSkinId);
+                          playPokemonDefaultCry(currentSkin?.dexId ?? 25);
+                        }}
+                        className="px-2 py-0.5 rounded-md text-[10.5px] font-medium bg-[var(--chip-bg)] hover:bg-[var(--chip-hover)] text-[var(--text-main)] border border-[var(--border-hairline)] transition-colors cursor-pointer"
+                      >
+                        试听
+                      </button>
+                    </div>
+                  </div>
+                  <div className="text-[10px] text-[var(--text-faint)] leading-relaxed">
+                    {POKEMON_VOICE_LOCALE_OPTIONS.find((o) => o.id === voiceLocale)?.description}
+                  </div>
+                </div>
+
                 {/* 本轮任务与专注进度统计 */}
-                <div className="p-2.5 rounded-xl bg-[var(--bg-card)]/80 border border-[var(--border-hairline)]">
+                <div className="p-2.5 rounded-xl bg-[var(--bg-card)]/80 border border-[var(--border-hairline)] space-y-2">
                   <div className="flex items-center justify-between gap-2 flex-wrap">
                     <div className="flex items-center gap-3 text-[11px] tabular-nums">
                       <span className="text-[var(--text-sub)]">
@@ -777,6 +848,51 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       累计 {unlockState.totalTasks} 任务 · {unlockState.totalFocus} 专注
                     </span>
                   </div>
+
+                  {/* 仅开发环境可见的快捷测试控制条 */}
+                  {import.meta.env.DEV && (
+                    <div className="pt-2 border-t border-[var(--border-hairline)] flex items-center justify-between gap-1.5 flex-wrap">
+                      <span className="text-[10px] font-mono text-[var(--text-faint)]">DEV 测试工具</span>
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const playableIds = allSkins
+                              .filter((s) => s.styleTag === 'pokemon' && !s.comingSoon)
+                              .map((s) => s.id);
+                            pokemonUnlockService.unlockIdsForTest(playableIds);
+                            if (!isActiveSkinUnlocked && playableIds.length > 0) {
+                              setSkin(playableIds[0]);
+                            }
+                            onShowToast?.(`已开放全部 ${playableIds.length} 只可玩宝可梦（测试模式）`);
+                          }}
+                          className="px-2 py-0.5 rounded-md text-[10px] font-medium bg-emerald-500/15 hover:bg-emerald-500/25 text-[var(--accent-emerald)] border border-emerald-500/30 transition-colors cursor-pointer"
+                        >
+                          一键开放全部
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            pokemonUnlockService.grantProgressForTest(10, 5);
+                            onShowToast?.('已模拟增加 +10 任务、+5 专注');
+                          }}
+                          className="px-2 py-0.5 rounded-md text-[10px] font-medium bg-sky-500/15 hover:bg-sky-500/25 text-[var(--accent-sky)] border border-sky-500/30 transition-colors cursor-pointer"
+                        >
+                          +10任务 +5专注
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            pokemonUnlockService.resetForTest();
+                            onShowToast?.('已重置为首次进入状态（悬浮球恢复精灵球）');
+                          }}
+                          className="px-2 py-0.5 rounded-md text-[10px] font-medium bg-[var(--chip-bg)] hover:bg-[var(--chip-hover)] text-[var(--text-sub)] border border-[var(--border-hairline)] transition-colors cursor-pointer"
+                        >
+                          重置解锁
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
 
