@@ -177,7 +177,7 @@ export const TaskSection: React.FC<TaskSectionProps> = ({
             {category === '全部事项' ? '全部事项已清空' : `${category}暂无未完成待办`}
           </p>
           <p className="text-[11px] text-[var(--text-faint)] mt-1">
-            可在下方直接输入或语音添加，Jev 决策模型将自动分类
+            可在下方直接输入或语音添加，AI 将自动智能分类
           </p>
         </div>
       ) : (

@@ -1,6 +1,6 @@
 {
-  "name": "Jev 极简待办",
-  "description": "基于 Jev 智能决策的沉浸式极简待办与高效任务管理桌面应用",
+  "name": "CherryTodo 极简待办",
+  "description": "基于 AI 智能分类与智能决策的沉浸式极简待办桌面应用",
   "requestFramePermissions": ["microphone"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

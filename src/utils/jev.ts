@@ -441,7 +441,7 @@ export async function evaluateWithJev(
 
         const isRemote = finalDecision.source !== 'cherry-calibrated-local';
         console.groupCollapsed(
-          `%c[${finalDecision.provider === 'gemini' ? 'Gemini 2.5 结构化解析' : isRemote ? 'AI 智能解析' : 'Cherry 本地解析'}]%c ${triggerType === 'preview' ? '⚡ 实时预测' : '🚀 任务创建评估'}: "${rawInput}" %c(${durationMs}ms) [${finalDecision.source}]`,
+          `%c[${isRemote ? 'AI 智能解析' : 'Cherry 本地解析'}]%c ${triggerType === 'preview' ? '⚡ 实时预测' : '🚀 任务创建评估'}: "${rawInput}" %c(${durationMs}ms) [${finalDecision.source}]`,
           `background: ${isRemote ? '#06b6d4' : '#f43f5e'}; color: white; padding: 1px 6px; border-radius: 3px; font-weight: bold;`,
           'color: inherit; font-weight: normal;',
           'color: #06b6d4; font-weight: bold;'
@@ -631,9 +631,9 @@ export function analyzeTasksWithJev(tasks: TaskItem[]): {
   if (coreTodayCount === 0 && tasks.length > 0) {
     adviceSummary = '今日核心即刻任务已全部清空，状态极佳！可挑选 1-2 项近期事项推进。';
   } else if (overdueCount > 0) {
-    adviceSummary = `检测到 ${overdueCount} 项任务已临近或超出预定时间，Jev 建议优先处理并清理停滞事项。`;
+    adviceSummary = `检测到 ${overdueCount} 项任务已临近或超出预定时间，AI 建议优先处理并清理停滞事项。`;
   } else if (coreTodayCount > 4) {
-    adviceSummary = `今日即刻完成项达 ${coreTodayCount} 件，负荷稍高，Jev 建议聚焦前 3 项核心。`;
+    adviceSummary = `今日即刻完成项达 ${coreTodayCount} 件，负荷稍高，AI 建议聚焦前 3 项核心。`;
   } else {
     adviceSummary = `当前任务节律合理，优先专注「即刻完成」核心事项。`;
   }

@@ -630,14 +630,14 @@ export const FloatingInputBar: React.FC<FloatingInputBarProps> = ({
               ) : isPredicting ? (
                 <div className="flex items-center gap-1.5 text-[var(--accent-sky)]">
                   <Sparkles className="w-3 h-3 stroke-[1.65] text-[var(--accent-sky)] animate-spin" />
-                  <span className="text-[11px] font-medium">Jev 智能解析中...</span>
+                  <span className="text-[11px] font-medium">AI 智能解析中...</span>
                 </div>
               ) : preview ? (
                 <div className="flex items-center gap-1.5 flex-wrap">
                   {preview.decision?.source?.includes('gemini') ? (
                     <span className="flex items-center gap-1 text-[var(--accent-sky)] font-medium">
                       <Sparkles className="w-3 h-3 stroke-[1.65] text-[var(--accent-sky)]" />
-                      <span>Gemini</span>
+                      <span>AI</span>
                     </span>
                   ) : preview.decision?.source?.includes('openai-compatible') ? (
                     <span className="flex items-center gap-1 text-[var(--accent-sky)] font-medium">
@@ -647,7 +647,7 @@ export const FloatingInputBar: React.FC<FloatingInputBarProps> = ({
                   ) : preview.decision?.source === 'typesafe-jev-systemone' || preview.decision?.source?.includes('jev') ? (
                     <span className="flex items-center gap-1 text-[var(--accent-sky)] font-medium">
                       <Sparkles className="w-3 h-3 stroke-[1.65] text-[var(--accent-sky)]" />
-                      <span>Jev</span>
+                      <span>AI</span>
                     </span>
                   ) : (
                     <span className="flex items-center gap-1 text-[var(--accent-cherry)] font-medium">
@@ -661,7 +661,7 @@ export const FloatingInputBar: React.FC<FloatingInputBarProps> = ({
                   {preview.decision?.cleanTitle && preview.decision.cleanTitle !== inputText.trim() && (
                     <span 
                       className="inline-flex items-center gap-1 bg-[var(--accent-emerald)]/10 border-[0.5px] border-[var(--accent-emerald)]/25 text-[var(--accent-emerald)] px-1.5 py-0.5 rounded-md text-[10px] font-medium max-w-[200px] truncate"
-                      title={`Jev 提炼任务名称: ${preview.decision.cleanTitle}`}
+                      title={`AI 提炼任务名称: ${preview.decision.cleanTitle}`}
                     >
                       <Target className="w-3 h-3 stroke-[1.65] shrink-0" />
                       <span className="truncate">{preview.decision.cleanTitle}</span>
@@ -674,7 +674,7 @@ export const FloatingInputBar: React.FC<FloatingInputBarProps> = ({
                           ? 'text-[var(--accent-sky)] bg-[var(--accent-sky)]/10 border-[0.5px] border-[var(--accent-sky)]/25 font-medium'
                           : 'text-[var(--text-sub)] bg-[var(--chip-bg)] border-[0.5px] border-[var(--border-hairline)]'
                       }`}
-                      title={preview.decision?.freeWindowSummary ? `Jev 已避开冲突，推荐空闲时段: ${preview.decision.freeWindowSummary}` : undefined}
+                      title={preview.decision?.freeWindowSummary ? `AI 已避开冲突，推荐空闲时段: ${preview.decision.freeWindowSummary}` : undefined}
                     >
                       <Clock className="w-2.5 h-2.5 stroke-[1.65] shrink-0" />
                       <span>{preview.dueDate}</span>
