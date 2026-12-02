@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
   X, 
@@ -40,7 +40,7 @@ import {
   normalizePokemonVoiceLocale,
   setPokemonVoiceLocale,
 } from '../i18n/pokemonVoice';
-import { playPokemonDefaultCry } from '../utils/pokemonAudio';
+import { playPokemonDefaultCry, playPokemonReminderSequence } from '../utils/pokemonAudio';
 import { CherryIcon } from './CherryIcon';
 import { BACKDROP_VARIANTS, SHEET_VARIANTS, SPRING_SNAPPY } from '../design/motion';
 
@@ -128,8 +128,48 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [importStatus, setImportStatus] = useState<string | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
 
-  const { activeSkinId, allSkins, setSkin, isActiveSkinUnlocked } = useActiveSkin();
+  const { activeSkinId, activeSkin, allSkins, setSkin, isActiveSkinUnlocked } = useActiveSkin();
   const { state: unlockState, isUnlocked, canUnlock, unlockPokemon } = usePokemonUnlock();
+  const [isPreviewingReminder, setIsPreviewingReminder] = useState(false);
+  const stopReminderPreviewRef = useRef<(() => void) | null>(null);
+
+  const stopReminderPreview = useCallback(() => {
+    if (stopReminderPreviewRef.current) {
+      stopReminderPreviewRef.current();
+      stopReminderPreviewRef.current = null;
+    }
+    setIsPreviewingReminder(false);
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen) {
+      stopReminderPreview();
+    }
+  }, [isOpen, stopReminderPreview]);
+
+  useEffect(() => {
+    return () => {
+      stopReminderPreview();
+    };
+  }, [stopReminderPreview]);
+
+  const handleToggleReminderPreview = useCallback(() => {
+    if (isPreviewingReminder) {
+      stopReminderPreview();
+      return;
+    }
+    setIsPreviewingReminder(true);
+    stopReminderPreviewRef.current = playPokemonReminderSequence({
+      dexId: isActiveSkinUnlocked ? activeSkin.dexId : undefined,
+      repeats: 3,
+      gapMs: 420,
+      onPlayChime: playCherryCompletionChime,
+      onComplete: () => {
+        stopReminderPreviewRef.current = null;
+        setIsPreviewingReminder(false);
+      },
+    });
+  }, [isPreviewingReminder, stopReminderPreview, isActiveSkinUnlocked, activeSkin.dexId]);
 
   if (!isOpen) return null;
 
@@ -654,22 +694,28 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
 
                 {/* Sound Setting */}
-                <div className="flex items-center justify-between pt-2.5 border-t border-[var(--border-subtle)]/60">
-                  <div className="flex items-center gap-2">
-                    <Volume2 className="w-3.5 h-3.5 text-[var(--text-sub)]" />
-                    <div>
+                <div className="flex items-center justify-between gap-3 pt-2.5 border-t border-[var(--border-subtle)]/60">
+                  <div className="flex items-center gap-2 min-w-0 flex-1">
+                    <Volume2 className="w-3.5 h-3.5 text-[var(--text-sub)] shrink-0" />
+                    <div className="min-w-0">
                       <div className="text-xs font-medium text-[var(--text-main)]">到期提示铃音</div>
-                      <div className="text-[10px] text-[var(--text-faint)]">倒计时归零时自动播放清脆完成提示铃音</div>
+                      <div className="text-[10px] text-[var(--text-faint)] leading-snug">
+                        倒计时结束时连续播放 3 轮伴侣语音提醒
+                      </div>
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 shrink-0">
                     <button
                       type="button"
-                      onClick={() => playCherryCompletionChime()}
-                      className="px-2 py-0.5 text-[10px] text-rose-400 hover:text-rose-300 bg-rose-500/10 hover:bg-rose-500/20 rounded-md transition-colors cursor-pointer"
+                      onClick={handleToggleReminderPreview}
+                      className={`px-2 py-0.5 text-[10px] rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                        isPreviewingReminder
+                          ? 'text-amber-300 bg-amber-500/20 hover:bg-amber-500/30 animate-pulse'
+                          : 'text-rose-400 hover:text-rose-300 bg-rose-500/10 hover:bg-rose-500/20'
+                      }`}
                     >
-                      试听铃音
+                      {isPreviewingReminder ? '停止试听' : '试听铃音'}
                     </button>
                     <label className="relative inline-flex items-center cursor-pointer">
                       <input

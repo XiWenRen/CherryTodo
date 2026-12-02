@@ -29,7 +29,8 @@ function getPokemonMotion(
   activityState: CompanionActivityState,
   isMagnetized: boolean,
   isChomping: boolean,
-  isStage: boolean
+  isStage: boolean,
+  actionOverride?: CompanionActionPreset | null
 ): BodyMotionSpec {
   if (isChomping) {
     return {
@@ -49,8 +50,32 @@ function getPokemonMotion(
     };
   }
 
-  // 番茄钟大舞台模式：专注/暂停时保持绝对沉稳不抖动；休息时轻柔闭眼呼吸
+  // 番茄钟大舞台模式：支持专注轻量呼吸与多种互动/庆祝动作；休息时轻柔闭眼呼吸
   if (isStage) {
+    if (actionOverride === 'runjump') {
+      return {
+        animate: { y: [0, -10, 0, -6, 0], scale: [1, 1.03, 0.98, 1.02, 1], rotate: [0, -2, 2, 0] },
+        transition: { duration: 1.15, ease: 'easeInOut' },
+        isSleeping: false,
+        isSettling: false,
+      };
+    }
+    if (actionOverride === 'cheer') {
+      return {
+        animate: { y: [0, -7, 0, -5, 0], rotate: [0, -3.5, 3.5, -2, 0], scale: [1, 1.06, 1.01, 1.05, 1] },
+        transition: { duration: 1.35, ease: 'easeInOut' },
+        isSleeping: false,
+        isSettling: false,
+      };
+    }
+    if (actionOverride === 'skill') {
+      return {
+        animate: { y: [0, -5, 0], scale: [1, 1.08, 1.02, 1], rotate: [0, -2, 2, 0] },
+        transition: { duration: 1.25, ease: 'easeInOut' },
+        isSleeping: false,
+        isSettling: false,
+      };
+    }
     if (activityState === 'sleeping') {
       return {
         animate: {
@@ -64,9 +89,17 @@ function getPokemonMotion(
         isSettling: false,
       };
     }
+    if (activityState === 'stopped') {
+      return {
+        animate: { y: 0, rotate: 0, scale: 1, scaleX: 1, scaleY: 1 },
+        transition: SPRING_GENTLE,
+        isSleeping: false,
+        isSettling: false,
+      };
+    }
     return {
-      animate: { y: 0, rotate: 0, scale: 1, scaleX: 1, scaleY: 1 },
-      transition: SPRING_GENTLE,
+      animate: { y: [0, -2.5, 0], rotate: [0, -1, 0, 1, 0], scaleY: [1, 1.018, 1], scaleX: [1, 0.992, 1] },
+      transition: { duration: 3.4, repeat: Infinity, ease: 'easeInOut' },
       isSleeping: false,
       isSettling: false,
     };
@@ -141,6 +174,7 @@ type AnimationSequenceKey =
   | 'runjump'
   | 'magnetized'
   | 'skill'
+  | 'cheer'
   | 'settling'
   | 'sleep';
 
@@ -191,14 +225,20 @@ function createStandardPokemonAnimationPack(dexId: number): PokemonAnimationPack
         { frame: 'idle-5', durationMs: 340 },
       ],
       stageFocus: [
-        { frame: 'idle-0', durationMs: 2500 },
-        { frame: 'idle-1', durationMs: 850 },
         { frame: 'idle-0', durationMs: 1700 },
+        { frame: 'idle-1', durationMs: 650 },
+        { frame: 'idle-2', durationMs: 780 },
+        { frame: 'idle-0', durationMs: 1350 },
         { frame: 'idle-3', durationMs: 95 },
         { frame: 'idle-4', durationMs: 150 },
         { frame: 'idle-3', durationMs: 85 },
-        { frame: 'idle-0', durationMs: 2200 },
-        { frame: 'idle-5', durationMs: 750 },
+        { frame: 'idle-5', durationMs: 720 },
+        { frame: 'idle-0', durationMs: 1400 },
+        { frame: 'runjump-0', durationMs: 130 },
+        { frame: 'runjump-2', durationMs: 160 },
+        { frame: 'runjump-3', durationMs: 220 },
+        { frame: 'runjump-5', durationMs: 180 },
+        { frame: 'idle-2', durationMs: 650 },
       ],
       stagePaused: [{ frame: 'idle-0', durationMs: 10000 }],
       runjump: [
@@ -226,6 +266,15 @@ function createStandardPokemonAnimationPack(dexId: number): PokemonAnimationPack
         { frame: 'skill-2', durationMs: 110 },
         { frame: 'skill-4', durationMs: 280 },
         { frame: 'skill-5', durationMs: 500 },
+      ],
+      cheer: [
+        { frame: 'idle-2', durationMs: 220 },
+        { frame: 'runjump-2', durationMs: 180 },
+        { frame: 'runjump-3', durationMs: 240 },
+        { frame: 'idle-5', durationMs: 200 },
+        { frame: 'skill-4', durationMs: 220 },
+        { frame: 'skill-5', durationMs: 360 },
+        { frame: 'idle-2', durationMs: 260 },
       ],
       settling: [
         { frame: 'idle-3', durationMs: 450 },
@@ -258,7 +307,7 @@ function selectSequenceKey(
   isStage: boolean,
   actionOverride?: CompanionActionPreset | null
 ): AnimationSequenceKey {
-  if (!isStage && actionOverride) return actionOverride;
+  if (actionOverride) return actionOverride;
   if (isChomping) return 'skill';
   if (isMagnetized) return 'magnetized';
   if (isStage) {
@@ -323,7 +372,7 @@ const OfficialPokemonPet: React.FC<PokemonPetProps & OfficialPokemonConfig> = ({
   isStage = false,
   actionOverride = null,
 }) => {
-  const m = getPokemonMotion(activityState, isMagnetized, isChomping, isStage);
+  const m = getPokemonMotion(activityState, isMagnetized, isChomping, isStage, actionOverride);
   const sequenceKey = selectSequenceKey(
     activityState,
     isMagnetized,
@@ -333,22 +382,24 @@ const OfficialPokemonPet: React.FC<PokemonPetProps & OfficialPokemonConfig> = ({
   );
   const activeFrame = useFrameSequence(animationPack, sequenceKey);
   const isEyesClosed = m.isSleeping || m.isSettling;
-  const isSkillBurst = !isStage && (actionOverride === 'skill' || isChomping);
+  const isSkillBurst =
+    actionOverride === 'skill' || actionOverride === 'cheer' || (!isStage && isChomping);
   const paddingClass = isStage ? 'p-3' : 'p-[2px]';
 
-  // 多帧矢量动画模式：外层容器保持平稳，让帧内大幅度跑跳与十万伏特完全清晰呈现
+  // 多帧矢量动画模式：浮窗保持紧凑平稳；大舞台模式下支持轻柔呼吸与专注互动动作
   const containerAnimate = useMemo<TargetAndTransition>(() => {
     if (!animationPack) return m.animate;
-    if (isStage) return { y: 0, rotate: 0, scale: 1 };
+    if (isStage) return m.animate;
     if (isMagnetized) return { y: -1.5, scale: 1.06, rotate: 0 };
     return { y: 0, rotate: 0, scale: 1 };
   }, [animationPack, m.animate, isStage, isMagnetized]);
 
   const containerTransition = useMemo<Transition>(() => {
     if (!animationPack) return m.transition;
+    if (isStage) return m.transition;
     if (isMagnetized) return SPRING_SNAPPY;
     return SPRING_GENTLE;
-  }, [animationPack, m.transition, isMagnetized]);
+  }, [animationPack, m.transition, isStage, isMagnetized]);
 
   return (
     <div

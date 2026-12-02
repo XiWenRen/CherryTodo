@@ -10,7 +10,7 @@ export type CompanionActivityState =
   | 'settling' 
   | 'sleeping';
 
-export type CompanionActionPreset = 'runjump' | 'skill';
+export type CompanionActionPreset = 'runjump' | 'skill' | 'cheer';
 
 export interface CompanionRenderProps {
   progressPercent: number;

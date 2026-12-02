@@ -52,9 +52,10 @@ function makePokemonTheme(cfg: {
     focusPhase = 'focus',
     isPaused = false,
     progressRatio = 0.65,
+    actionOverride = null,
   }) => {
     const isBreak = focusPhase === 'break';
-    const stageState = isBreak ? 'sleeping' : isPaused ? 'stopped' : 'running';
+    const stageState = actionOverride ? 'running' : isBreak ? 'sleeping' : isPaused ? 'stopped' : 'running';
     return (
       <div className="relative flex flex-col items-center justify-center">
         <Pet
@@ -62,6 +63,7 @@ function makePokemonTheme(cfg: {
           activityState={stageState}
           progressRatio={progressRatio}
           isStage
+          actionOverride={actionOverride}
         />
       </div>
     );
