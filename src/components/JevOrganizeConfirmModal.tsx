@@ -105,10 +105,10 @@ export const JevOrganizeConfirmModal: React.FC<JevOrganizeConfirmModalProps> = (
             <div className="w-full p-2.5 rounded-xl border-[0.5px] bg-sky-500/10 border-sky-500/25 text-left mb-4">
               <div className="flex items-center gap-1.5 font-semibold text-xs text-[var(--accent-sky)] mb-0.5">
                 <Sparkles className="w-3.5 h-3.5 shrink-0" strokeWidth={1.65} />
-                <span>Jev 智能日程流转就绪</span>
+                <span>AI 智能日程流转就绪</span>
               </div>
               <div className="text-[11px] text-[var(--text-sub)] leading-snug">
-                发现 <span className="font-semibold text-[var(--accent-sky)] underline tabular-nums">{rollForwardCount} 项待办</span> 已进入今日执行窗口，将由 Jev 重新评估并流转至「即刻完成」。
+                发现 <span className="font-semibold text-[var(--accent-sky)] underline tabular-nums">{rollForwardCount} 项待办</span> 已进入今日执行窗口，将由 AI 重新评估并流转至「即刻完成」。
               </div>
             </div>
           )}
@@ -131,7 +131,7 @@ export const JevOrganizeConfirmModal: React.FC<JevOrganizeConfirmModalProps> = (
                 className="w-full h-8 rounded-xl font-medium text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer bg-sky-500/12 hover:bg-sky-500/20 text-[var(--accent-sky)] border-[0.5px] border-sky-500/25 tabular-nums"
               >
                 <Sparkles className="w-3.5 h-3.5" strokeWidth={1.65} />
-                <span>仅执行 Jev 日程流转 ({rollForwardCount} 项)</span>
+                <span>仅执行 AI 日程流转 ({rollForwardCount} 项)</span>
               </button>
             )}
 

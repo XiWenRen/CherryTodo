@@ -92,7 +92,7 @@ export const JevApiKeyUsageModal: React.FC<JevApiKeyUsageModalProps> = ({
       setStats(data.stats || null);
       setRecords(data.records || []);
     } catch (e: any) {
-      setErrorMsg(e?.message || '无法获取 Jev 调用日志');
+      setErrorMsg(e?.message || '无法获取 AI 调用日志');
     } finally {
       setIsLoading(false);
     }
@@ -105,7 +105,7 @@ export const JevApiKeyUsageModal: React.FC<JevApiKeyUsageModalProps> = ({
   }, [isOpen, fetchLogs]);
 
   const handleClear = async () => {
-    if (!window.confirm('确定要清空 Jev 服务的运行日志吗？该操作将重置调用历史。')) return;
+    if (!window.confirm('确定要清空 AI 服务的运行日志吗？该操作将重置调用历史。')) return;
     try {
       setIsLoading(true);
       await fetch('/api/jev/logs?clear=true');
@@ -196,7 +196,7 @@ export const JevApiKeyUsageModal: React.FC<JevApiKeyUsageModalProps> = ({
               </div>
               <div className="flex items-center gap-2 min-w-0">
                 <h3 className="text-[16px] leading-[22px] font-semibold tracking-[-0.015em] text-[var(--text-main)] truncate">
-                  Jev API 使用量与调用审计
+                  AI 智能分类 API 使用量与调用审计
                 </h3>
                 <span className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/10 text-[var(--accent-emerald)] border-[0.5px] border-emerald-500/20 shrink-0">
                   <ShieldCheck className="w-3 h-3" strokeWidth={1.65} />
@@ -434,9 +434,9 @@ export const JevApiKeyUsageModal: React.FC<JevApiKeyUsageModalProps> = ({
             {filteredRecords.length === 0 ? (
               <div className="text-center py-12 text-xs text-[var(--text-faint)] space-y-2">
                 <KeyRound className="w-8 h-8 mx-auto opacity-30 text-emerald-400" />
-                <p>暂无符合条件的 Jev 调用记录</p>
+                <p>暂无符合条件的 AI 调用记录</p>
                 <p className="text-[11px] text-[var(--text-sub)]">
-                  当您在输入框输入任务、创建待办或跨日自动流转时，Jev AI 的详细调用日志将在此呈现。
+                  当您在输入框输入任务、创建待办或跨日自动流转时，AI 智能分类的详细调用日志将在此呈现。
                 </p>
               </div>
             ) : (
@@ -570,7 +570,7 @@ export const JevApiKeyUsageModal: React.FC<JevApiKeyUsageModalProps> = ({
                         {item.payload && (
                           <div>
                             <div className="flex items-center justify-between text-[10px] text-[var(--text-sub)] mb-1">
-                              <span>Jev 智能请求 Payload</span>
+                              <span>AI 智能请求 Payload</span>
                               <button
                                 type="button"
                                 onClick={() => handleCopyText(`req-${item.id}`, JSON.stringify(item.payload, null, 2))}
@@ -589,7 +589,7 @@ export const JevApiKeyUsageModal: React.FC<JevApiKeyUsageModalProps> = ({
                         {item.result && (
                           <div>
                             <div className="flex items-center justify-between text-[10px] text-[var(--text-sub)] mb-1">
-                              <span>Jev 判定结果 Snapshot</span>
+                              <span>AI 判定结果 Snapshot</span>
                               <button
                                 type="button"
                                 onClick={() => handleCopyText(`res-${item.id}`, JSON.stringify(item.result, null, 2))}
@@ -618,7 +618,7 @@ export const JevApiKeyUsageModal: React.FC<JevApiKeyUsageModalProps> = ({
               已展示 {filteredRecords.length} / {records.length} 条调用记录
             </span>
             <span className="font-mono text-[10px]">
-              TypeSafe Jev · 安全本地/Serverless双模审计
+              AI 智能分类 · 安全本地/Serverless双模审计
             </span>
           </div>
         </motion.div>

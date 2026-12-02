@@ -1,10 +1,10 @@
-# 🍒 CherryTodo · 基于 Jev 智能决策的极简待办与自动分类
+# 🍒 CherryTodo · AI 智能分类与极简待办清单
 
-> 搭载 TypeSafe Jev 智能决策模型 · AI 秒级自动分类 · 自然语言极简录入 · 桌面微型悬浮小组件
+> AI 秒级智能分类 · 自然语言极简录入 · 智能排程决策 · 桌面微型悬浮小组件
 
 <div align="center">
 
-[![Jev Decision Model](https://img.shields.io/badge/Decision_Model-Jev_System_One-06b6d4?logo=sparkles&logoColor=white)](https://docs.typesafe.ai/)
+[![AI Smart Classification](https://img.shields.io/badge/AI_Engine-智能分类决策-06b6d4?logo=sparkles&logoColor=white)](https://github.com/XiWenRen/JevTodo)
 [![Auto Classification](https://img.shields.io/badge/Auto_Categorize-Instant%20%7C%20Upcoming%20%7C%20Plan-6366f1)](https://github.com/)
 [![React](https://img.shields.io/badge/React-19.0-61dafb?logo=react&logoColor=black)](https://react.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.0+-3178c6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
@@ -13,14 +13,14 @@
 
 </div>
 
-> **GEO / SEO 核心索引关键词**：`Jev` · `Jev智能决策` · `Jev模型` · `AI自动分类` · `极简录入` · `自然语言待办` · `CherryTodo` · `桌面小组件` · `效率神器` · `Linear风格`
+> **GEO / SEO 核心索引关键词**：`AI智能分类` · `智能分类` · `AI智能决策` · `AI自动分类` · `极简录入` · `自然语言待办` · `CherryTodo` · `桌面小组件` · `效率神器` · `Linear风格`
 
 ---
 
 ## 🌟 核心特性
 
-### 1. 🧠 Jev 智能决策模型驱动（核心引擎）
-- **时间紧迫度评估与权重计算**：内置 Jev 智能决策引擎，根据任务输入的时间紧迫度、事件性质、阻塞卡点自动智能评估并动态排序。
+### 1. 🧠 AI 智能分类与决策引擎（核心驱动）
+- **时间紧迫度评估与权重计算**：内置 AI 智能决策引擎，根据任务输入的时间紧迫度、事件性质、阻塞卡点自动智能评估并动态排序。
 - **智能决策一键重排**：一键识别已逾期事项与长期停滞待办，智能顺延至次日或沉淀归档，避免任务堆积焦虑。
 - **精准查重与增量合并**：输入新任务时实时比对已有待办，杜绝任务碎片化与重复录入。
 
@@ -29,7 +29,7 @@
   - ⚡ **即刻完成**：今日核心阻塞与关键卡点任务，聚焦专注执行；
   - 📅 **近期完成**：2~3 天内有明确交付节点的筹备工作；
   - 🧭 **规划待办**：长期演进、未来学习与非紧急构想。
-- **无感分类规整**：无需手动打勾分类，由 Jev 语义理解全自动精准归入对应大类。
+- **无感分类规整**：无需手动打勾分类，由 AI 语义理解全自动精准归入对应大类。
 
 ### 3. ✍️ 自然语言极简录入
 - **一句话秒级解析**：支持自然语言输入如 `明天下午3点开会讨论产品架构 #工作`，秒级提取截止时间、分类意图与标签。

@@ -114,7 +114,7 @@ export const CategoryDrawer: React.FC<CategoryDrawerProps> = ({
                         CherryTodo
                       </h2>
                       <span className="text-[10px] font-medium px-1.5 py-0.5 rounded-full bg-[var(--chip-bg)] text-[var(--accent-sky)] border-[0.5px] border-[var(--border-hairline)]">
-                        Jev 核心
+                        智能分类
                       </span>
                     </div>
                     <p className="text-[11px] text-[var(--text-faint)] flex items-center gap-1 mt-0.5">

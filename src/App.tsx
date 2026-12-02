@@ -302,7 +302,7 @@ export default function App() {
 
   // Ensure document.title is synchronized with GEO keywords (Jev 智能决策, 极简待办, 自动分类)
   useEffect(() => {
-    document.title = 'CherryTodo - 基于 Jev 智能决策的极简待办与自动分类';
+    document.title = 'CherryTodo - AI 智能分类与极简待办清单';
   }, []);
 
   // Sync theme with document & body for consistent full-screen background
@@ -394,7 +394,7 @@ export default function App() {
           const next = prev.map(t => {
             const up = updatedMap.get(t.id);
             if (up) {
-              affectedSnapshots.push(taskToSnapshot(up, 'Jev日程流转至即刻'));
+              affectedSnapshots.push(taskToSnapshot(up, 'AI日程流转至即刻'));
               if (cloudStatus.isConfigured && currentUser) {
                 syncTaskToCloud(up);
               }
@@ -407,13 +407,13 @@ export default function App() {
 
         recordOperation(
           'jev_daily_evolve',
-          'Jev 智能日程流转',
-          `Jev 智能流转：已将 ${evolvedCount} 项到期待办提升至「即刻完成」`,
+          'AI 智能日程流转',
+          `AI 智能流转：已将 ${evolvedCount} 项到期待办提升至「即刻完成」`,
           affectedSnapshots
         );
 
         showToast(
-          `Jev 日程演进：已将 ${evolvedCount} 项到期待办智能流转至「即刻完成」`,
+          `AI 日程演进：已将 ${evolvedCount} 项到期待办智能流转至「即刻完成」`,
           '查看即刻',
           () => setActiveView('即刻完成'),
           5000
@@ -422,7 +422,7 @@ export default function App() {
       return evolvedCount;
     } catch (err) {
       console.warn('[Jev Evolution Error]:', err);
-      showToast('Jev 日程演化评估异常，请检查网络或配置');
+      showToast('AI 日程演化评估异常，请检查网络或配置');
       return 0;
     } finally {
       setIsEvolvingTasks(false);

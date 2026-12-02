@@ -173,9 +173,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         return;
       }
 
-      const providerLabel = data.model
-        ? `${data.provider || data.source} (${data.model})`
-        : (data.source || 'AI 引擎');
+      const providerLabel = 'AI 智能分类引擎';
       setTestStatus('success');
       setTestMessage(`通信正常！${providerLabel} 响应成功 (${data.durationMs ?? elapsed}ms): [${data.category}] ${data.cleanTitle || ''} · 标签: ${(data.tags || []).join('/')}`);
     } catch (e: any) {
@@ -327,13 +325,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <p className="text-[11px] text-[var(--text-sub)] leading-relaxed">
                   单次请求同时完成标题清洗、中文时间意图、执行分类与 2 个细粒度标签提取，并结合日程空闲窗口无冲突自动排期。
                 </p>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 pt-1">
+                <div className="grid grid-cols-3 gap-1.5 pt-1">
                   {(
                     [
                       { id: 'auto', label: '自动优先' },
-                      { id: 'gemini', label: 'Gemini 3.5' },
-                      { id: 'openai-compatible', label: 'OpenAI 兼容' },
-                      { id: 'jev', label: 'TypeSafe Jev' }
+                      { id: 'gemini', label: '内置 AI 核心' },
+                      { id: 'openai-compatible', label: '自定义 API' }
                     ] as const
                   ).map((opt) => (
                     <button
@@ -352,19 +349,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
               </div>
 
-              {/* Gemini 3.5 Config */}
+              {/* Built-in AI Core Config */}
               {(aiProvider === 'auto' || aiProvider === 'gemini') && (
                 <div className="p-3 rounded-xl bg-[var(--chip-bg)] border border-[var(--chip-border)] space-y-2.5">
                   <div className="flex items-center justify-between">
                     <span className="text-[var(--text-main)] font-medium flex items-center gap-1.5">
                       <Sparkles className="w-3.5 h-3.5 text-sky-400" />
-                      <span>Gemini 3.5 配置</span>
+                      <span>内置 AI 分类配置</span>
                     </span>
                     <div className="flex items-center gap-1">
                       {(
                         [
-                          { id: 'gemini-3.5-flash-lite', label: 'Flash-Lite 极速' },
-                          { id: 'gemini-3.5-flash', label: 'Flash 标准' }
+                          { id: 'gemini-3.5-flash-lite', label: '极速模式' },
+                          { id: 'gemini-3.5-flash', label: '标准模式' }
                         ] as const
                       ).map((m) => (
                         <button
@@ -387,7 +384,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       type={showGeminiKey ? 'text' : 'password'}
                       value={geminiApiKey}
                       onChange={(e) => setGeminiApiKey(e.target.value)}
-                      placeholder="留空则使用服务端 GEMINI_API_KEY 环境变量"
+                      placeholder="留空则使用服务端默认 AI 密钥"
                       className="w-full bg-[var(--bg-input)] border border-[var(--border-medium)] rounded-xl pl-3 pr-9 py-2 text-[var(--text-main)] placeholder:text-[var(--text-faint)] outline-none focus:border-sky-500/50 font-mono text-xs transition-colors"
                     />
                     <button
@@ -504,52 +501,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
               )}
 
-              {/* TypeSafe Jev Service API Key Input (shown for auto or jev) */}
-              {(aiProvider === 'auto' || aiProvider === 'jev') && (
-              <>
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <label className="text-[var(--text-main)] font-medium flex items-center gap-1.5">
-                    <KeyRound className="w-3.5 h-3.5 text-[var(--text-sub)]" />
-                    <span>TypeSafe Jev 密钥 (兼容模式)</span>
-                  </label>
-                  <span className="text-[10px] text-[var(--text-faint)]">
-                    可选配置
-                  </span>
-                </div>
-
-                <div className="relative">
-                  <input
-                    type={showKey ? 'text' : 'password'}
-                    value={apiKey}
-                    onChange={(e) => setApiKey(e.target.value)}
-                    placeholder="留空即使用服务端 JEV_API_KEY"
-                    className="w-full bg-[var(--bg-input)] border border-[var(--border-medium)] rounded-xl pl-3 pr-9 py-2 text-[var(--text-main)] placeholder:text-[var(--text-faint)] outline-none focus:border-emerald-500/50 font-mono text-xs transition-colors"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowKey(!showKey)}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--text-faint)] hover:text-[var(--text-main)]"
-                  >
-                    {showKey ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                  </button>
-                </div>
-              </div>
-
-              {/* Endpoint Address */}
-              <div className="space-y-1.5">
-                <label className="block text-[var(--text-main)] font-medium">
-                  TypeSafe Jev 端点地址 (可选)
-                </label>
-                <input
-                  type="text"
-                  value={endpoint}
-                  onChange={(e) => setEndpoint(e.target.value)}
-                  placeholder="https://api.typesafe.ai/v1/systemone"
-                  className="w-full bg-[var(--bg-input)] border border-[var(--border-medium)] rounded-xl px-3 py-2 text-[var(--text-main)] placeholder:text-[var(--text-faint)] outline-none focus:border-emerald-500/50 font-mono text-xs transition-colors"
-                />
-              </div>
-
               {/* API Key Usage & Audit Entry Button */}
               {hasConfiguredKey ? (
                 <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/25 flex items-center justify-between gap-3">
@@ -579,8 +530,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </button>
                 </div>
               ) : null}
-              </>
-              )}
 
               {/* Fallback Toggle */}
               <div className="flex items-center justify-between p-3 rounded-xl bg-[var(--chip-bg)] border border-[var(--chip-border)]">
@@ -588,11 +537,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <div className="text-xs font-medium text-[var(--text-main)] flex items-center gap-1.5">
                     <span>允许本地算法降级</span>
                     <span className={`text-[10px] px-1.5 py-0.2 rounded font-mono ${allowFallback ? 'bg-emerald-500/10 text-emerald-400' : 'bg-amber-500/10 text-amber-400'}`}>
-                      {allowFallback ? '已开启' : '已关闭 (严格Jev驱动)'}
+                      {allowFallback ? '已开启' : '已关闭 (严格 AI 驱动)'}
                     </span>
                   </div>
                   <div className="text-[10px] text-[var(--text-faint)] leading-normal">
-                    默认关闭以确保所有分类、标签与时间推导 100% 由 Jev 远端大模型输出；仅在网络完全不可用时由本地规则兜底。
+                    默认关闭以确保所有分类、标签与时间推导 100% 由远端 AI 智能引擎输出；仅在网络完全不可用时由本地规则兜底。
                   </div>
                 </div>
                 <label className="relative inline-flex items-center cursor-pointer shrink-0">
