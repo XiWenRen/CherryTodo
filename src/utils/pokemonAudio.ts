@@ -261,3 +261,125 @@ export function playPokemonSkillWithSyncCue(
     fireOnce();
   }
 }
+
+export interface PokemonReminderOptions {
+  dexId?: number;
+  repeats?: number;
+  gapMs?: number;
+  onPlayChime?: () => void;
+  onComplete?: () => void;
+}
+
+/**
+ * 番茄钟结束多轮语音 + 提示音提醒（依次清晰播报多次，避免重叠，支持随时取消）
+ */
+export function playPokemonReminderSequence(options: PokemonReminderOptions): () => void {
+  const {
+    dexId,
+    repeats = 3,
+    gapMs = 420,
+    onPlayChime,
+    onComplete,
+  } = options;
+
+  let cancelled = false;
+  let activeTimer: number | null = null;
+  let activeSafetyTimer: number | null = null;
+  let activeAudio: HTMLAudioElement | null = null;
+
+  const cleanupAudioListeners = () => {
+    if (activeSafetyTimer !== null) {
+      window.clearTimeout(activeSafetyTimer);
+      activeSafetyTimer = null;
+    }
+    if (activeAudio) {
+      activeAudio.onended = null;
+      activeAudio.onerror = null;
+    }
+  };
+
+  const cancel = () => {
+    cancelled = true;
+    if (activeTimer !== null) {
+      window.clearTimeout(activeTimer);
+      activeTimer = null;
+    }
+    cleanupAudioListeners();
+    if (activeAudio) {
+      try {
+        activeAudio.pause();
+        activeAudio.currentTime = 0;
+      } catch {}
+      activeAudio = null;
+    }
+  };
+
+  if (typeof window === 'undefined' || repeats <= 0) {
+    return cancel;
+  }
+
+  const src = resolvePokemonAudioSet(dexId)?.feed;
+
+  const scheduleNext = (nextRound: number, delayMs: number) => {
+    if (cancelled) return;
+    if (nextRound >= repeats) {
+      onComplete?.();
+      return;
+    }
+    activeTimer = window.setTimeout(() => {
+      activeTimer = null;
+      runRound(nextRound);
+    }, delayMs);
+  };
+
+  const runRound = (round: number) => {
+    if (cancelled) return;
+
+    if (!src || typeof Audio === 'undefined') {
+      onPlayChime?.();
+      scheduleNext(round + 1, 1200);
+      return;
+    }
+
+    try {
+      const player = new Audio(src);
+      player.volume = 0.8;
+      activeAudio = player;
+
+      let advanced = false;
+      const finishRound = () => {
+        if (advanced || cancelled) return;
+        advanced = true;
+        cleanupAudioListeners();
+        activeAudio = null;
+        scheduleNext(round + 1, gapMs);
+      };
+
+      player.onended = finishRound;
+      player.onerror = () => {
+        onPlayChime?.();
+        finishRound();
+      };
+      activeSafetyTimer = window.setTimeout(finishRound, 2400);
+
+      const p = player.play();
+      if (p && typeof p.catch === 'function') {
+        p.catch(() => {
+          if (!advanced && !cancelled) {
+            cleanupAudioListeners();
+            activeAudio = null;
+            advanced = true;
+            onPlayChime?.();
+            scheduleNext(round + 1, 1100);
+          }
+        });
+      }
+    } catch {
+      onPlayChime?.();
+      scheduleNext(round + 1, 1200);
+    }
+  };
+
+  runRound(0);
+  return cancel;
+}

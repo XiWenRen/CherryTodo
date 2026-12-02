@@ -1,10 +1,12 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Play, Pause, X, ArrowRight, Target, Coffee } from 'lucide-react';
+import { Play, Pause, X, ArrowRight, Target, Coffee, Volume2 } from 'lucide-react';
 import { TaskItem, AppTheme } from '../types';
+import type { CompanionActionPreset } from '../plugins/skins/types';
 import { CherryIcon } from './CherryIcon';
 import { useActiveSkin } from '../plugins/skins/SkinRegistry';
 import { BACKDROP_VARIANTS, SHEET_VARIANTS, SPRING_FLUID } from '../design/motion';
+import { playPokemonReminderSequence } from '../utils/pokemonAudio';
 
 interface CherryClockModalProps {
   isOpen: boolean;
@@ -16,11 +18,19 @@ interface CherryClockModalProps {
   onComplete: (taskId: string, durationMinutes: number) => void;
 }
 
+let sharedChimeAudioCtx: AudioContext | null = null;
+
 export function playCherryCompletionChime() {
   try {
     const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
     if (!AudioContextClass) return;
-    const ctx = new AudioContextClass();
+    if (!sharedChimeAudioCtx || sharedChimeAudioCtx.state === 'closed') {
+      sharedChimeAudioCtx = new AudioContextClass();
+    }
+    const ctx = sharedChimeAudioCtx;
+    if (ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
+    }
     const now = ctx.currentTime;
 
     const osc1 = ctx.createOscillator();
@@ -71,6 +81,8 @@ export const CherryClockModal: React.FC<CherryClockModalProps> = ({
   const [secondsLeft, setSecondsLeft] = useState<number>(totalFocusSeconds);
   const [isRunning, setIsRunning] = useState<boolean>(true);
   const [showExitConfirm, setShowExitConfirm] = useState<boolean>(false);
+  const [stageActionOverride, setStageActionOverride] = useState<CompanionActionPreset | null>(null);
+  const [isReminderPlaying, setIsReminderPlaying] = useState<boolean>(false);
 
   const { activeSkin, isActiveSkinUnlocked } = useActiveSkin();
 
@@ -78,6 +90,60 @@ export const CherryClockModal: React.FC<CherryClockModalProps> = ({
   const endTimeRef = useRef<number>(0);
   const remainingSecondsRef = useRef<number>(totalFocusSeconds);
   const isCompletedRef = useRef<boolean>(false);
+  const completedPomodorosRef = useRef<number>(0);
+  const actionResetTimerRef = useRef<number | null>(null);
+  const stopReminderRef = useRef<(() => void) | null>(null);
+  const focusActionCursorRef = useRef<number>(0);
+
+  const stopActiveReminder = useCallback(() => {
+    if (stopReminderRef.current) {
+      stopReminderRef.current();
+      stopReminderRef.current = null;
+    }
+    setIsReminderPlaying(false);
+  }, []);
+
+  const clearStageTimers = useCallback(() => {
+    if (actionResetTimerRef.current !== null) {
+      window.clearTimeout(actionResetTimerRef.current);
+      actionResetTimerRef.current = null;
+    }
+  }, []);
+
+  const triggerStageAction = useCallback(
+    (preset: CompanionActionPreset, durationMs: number) => {
+      if (actionResetTimerRef.current !== null) {
+        window.clearTimeout(actionResetTimerRef.current);
+      }
+      setStageActionOverride(preset);
+      actionResetTimerRef.current = window.setTimeout(() => {
+        actionResetTimerRef.current = null;
+        setStageActionOverride(null);
+      }, durationMs);
+    },
+    []
+  );
+
+  const playCompletionReminder = useCallback(
+    (repeats: number) => {
+      stopActiveReminder();
+      if (!soundEnabled) return;
+
+      const unlockedDexId = isActiveSkinUnlocked ? activeSkin.dexId : undefined;
+      setIsReminderPlaying(true);
+      stopReminderRef.current = playPokemonReminderSequence({
+        dexId: unlockedDexId,
+        repeats,
+        gapMs: 420,
+        onPlayChime: playCherryCompletionChime,
+        onComplete: () => {
+          stopReminderRef.current = null;
+          setIsReminderPlaying(false);
+        },
+      });
+    },
+    [soundEnabled, isActiveSkinUnlocked, activeSkin.dexId, stopActiveReminder]
+  );
 
   const handleFocusPhaseComplete = useCallback(() => {
     if (isCompletedRef.current) return;
@@ -88,24 +154,22 @@ export const CherryClockModal: React.FC<CherryClockModalProps> = ({
       timerRef.current = null;
     }
 
-    setCompletedPomodoros(prev => {
-      const nextCount = prev + 1;
+    const nextCount = completedPomodorosRef.current + 1;
+    completedPomodorosRef.current = nextCount;
+    setCompletedPomodoros(nextCount);
 
-      if (soundEnabled) {
-        playCherryCompletionChime();
-      }
+    // 结束时通过多次声音循环提醒 + 伴侣庆祝动作
+    playCompletionReminder(3);
+    triggerStageAction('cheer', 3800);
 
-      if ('Notification' in window && Notification.permission === 'granted') {
-        try {
-          new Notification('樱桃时钟专注完成！', {
-            body: `「${task?.title || '专注任务'}」已完成第 ${nextCount} 轮专注，收获 1 颗樱桃勋章，进入 5 分钟休息时间。`,
-            icon: '/favicon.ico'
-          });
-        } catch {}
-      }
-
-      return nextCount;
-    });
+    if ('Notification' in window && Notification.permission === 'granted') {
+      try {
+        new Notification('樱桃时钟专注完成！', {
+          body: `「${task?.title || '专注任务'}」已完成第 ${nextCount} 轮专注，收获 1 颗樱桃勋章，进入 5 分钟休息时间。`,
+          icon: '/favicon.ico'
+        });
+      } catch {}
+    }
 
     if (task) {
       onComplete(task.id, durationMinutes);
@@ -116,7 +180,7 @@ export const CherryClockModal: React.FC<CherryClockModalProps> = ({
     setSecondsLeft(breakSeconds);
     endTimeRef.current = Date.now() + breakSeconds * 1000;
     isCompletedRef.current = false;
-  }, [task, durationMinutes, soundEnabled, onComplete, breakSeconds]);
+  }, [task, durationMinutes, onComplete, breakSeconds, playCompletionReminder, triggerStageAction]);
 
   const handleBreakPhaseComplete = useCallback(() => {
     if (timerRef.current) {
@@ -124,23 +188,37 @@ export const CherryClockModal: React.FC<CherryClockModalProps> = ({
       timerRef.current = null;
     }
 
-    if (soundEnabled) {
-      playCherryCompletionChime();
-    }
+    playCompletionReminder(2);
+    triggerStageAction('runjump', 2000);
 
     setPhase('focus');
     remainingSecondsRef.current = totalFocusSeconds;
     setSecondsLeft(totalFocusSeconds);
     endTimeRef.current = Date.now() + totalFocusSeconds * 1000;
     isCompletedRef.current = false;
-  }, [soundEnabled, totalFocusSeconds]);
+  }, [totalFocusSeconds, playCompletionReminder, triggerStageAction]);
 
   const handleSkipBreak = useCallback(() => {
-    handleBreakPhaseComplete();
-  }, [handleBreakPhaseComplete]);
+    stopActiveReminder();
+    if (timerRef.current) {
+      clearInterval(timerRef.current);
+      timerRef.current = null;
+    }
+    triggerStageAction('runjump', 1400);
+    setPhase('focus');
+    remainingSecondsRef.current = totalFocusSeconds;
+    setSecondsLeft(totalFocusSeconds);
+    endTimeRef.current = Date.now() + totalFocusSeconds * 1000;
+    isCompletedRef.current = false;
+  }, [stopActiveReminder, triggerStageAction, totalFocusSeconds]);
 
   useEffect(() => {
     if (isOpen) {
+      stopActiveReminder();
+      clearStageTimers();
+      setStageActionOverride(null);
+      focusActionCursorRef.current = 0;
+      completedPomodorosRef.current = 0;
       setPhase('focus');
       setCompletedPomodoros(0);
       remainingSecondsRef.current = totalFocusSeconds;
@@ -150,12 +228,48 @@ export const CherryClockModal: React.FC<CherryClockModalProps> = ({
       setShowExitConfirm(false);
       isCompletedRef.current = false;
     } else {
+      stopActiveReminder();
+      clearStageTimers();
+      setStageActionOverride(null);
       if (timerRef.current) {
         clearInterval(timerRef.current);
         timerRef.current = null;
       }
     }
-  }, [isOpen, totalFocusSeconds]);
+  }, [isOpen, totalFocusSeconds, stopActiveReminder, clearStageTimers]);
+
+  useEffect(() => {
+    return () => {
+      stopActiveReminder();
+      clearStageTimers();
+    };
+  }, [stopActiveReminder, clearStageTimers]);
+
+  // 番茄钟专注期间：宝可梦自动轮换多种伴随动作（不提供点击互动，保持绝对专注）
+  useEffect(() => {
+    if (!isOpen || !isRunning || phase !== 'focus' || !isActiveSkinUnlocked) return;
+
+    const focusRoutine: Array<{ preset: CompanionActionPreset; durationMs: number }> = [
+      { preset: 'runjump', durationMs: 1650 },
+      { preset: 'cheer', durationMs: 1800 },
+      { preset: 'skill', durationMs: 2100 },
+    ];
+
+    const fireRoutineAction = () => {
+      const idx = focusActionCursorRef.current % focusRoutine.length;
+      focusActionCursorRef.current += 1;
+      const item = focusRoutine[idx];
+      triggerStageAction(item.preset, item.durationMs);
+    };
+
+    const initialTimer = window.setTimeout(fireRoutineAction, 4500);
+    const intervalId = window.setInterval(fireRoutineAction, 10000);
+
+    return () => {
+      window.clearTimeout(initialTimer);
+      window.clearInterval(intervalId);
+    };
+  }, [isOpen, isRunning, phase, isActiveSkinUnlocked, triggerStageAction]);
 
   const toggleRunning = useCallback(() => {
     setIsRunning(prev => {
@@ -268,13 +382,20 @@ export const CherryClockModal: React.FC<CherryClockModalProps> = ({
     progressPercent: Math.round(progressRatio * 100),
     progressRatio,
     isAllCompleted: false,
-    activityState: (phase === 'break' ? 'sleeping' : !isRunning ? 'stopped' : 'walking') as any,
-    animDur: phase === 'break' ? '2.8s' : !isRunning ? '0s' : '1.1s',
-    isStationary: phase === 'break' || !isRunning,
-    isStopped: !isRunning,
+    activityState: (stageActionOverride
+      ? 'running'
+      : phase === 'break'
+        ? 'sleeping'
+        : !isRunning
+          ? 'stopped'
+          : 'walking') as any,
+    animDur: stageActionOverride ? '0.8s' : phase === 'break' ? '2.8s' : !isRunning ? '0s' : '1.1s',
+    isStationary: !stageActionOverride && (phase === 'break' || !isRunning),
+    isStopped: !isRunning && !stageActionOverride,
     isSettling: false,
-    isSleeping: phase === 'break',
+    isSleeping: phase === 'break' && !stageActionOverride,
     isHovered: false,
+    actionOverride: stageActionOverride,
     size: 220,
     focusPhase: phase,
     isPaused: !isRunning
@@ -379,13 +500,37 @@ export const CherryClockModal: React.FC<CherryClockModalProps> = ({
               </div>
 
               {phase === 'break' && (
+                <div className="flex items-center flex-wrap justify-center gap-2 mt-1">
+                  <button
+                    type="button"
+                    onClick={handleSkipBreak}
+                    className="px-3.5 py-1.5 rounded-full text-xs font-medium text-[var(--accent-emerald)] bg-emerald-500/10 hover:bg-emerald-500/20 border-[0.5px] border-emerald-500/30 transition-all active:scale-95 flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <span>跳过休息，开始下一轮专注</span>
+                    <ArrowRight className="w-3.5 h-3.5" strokeWidth={1.65} />
+                  </button>
+
+                  {isReminderPlaying && (
+                    <button
+                      type="button"
+                      onClick={stopActiveReminder}
+                      className="px-3 py-1.5 rounded-full text-xs font-medium text-[var(--accent-cherry)] bg-[var(--accent-cherry-subtle)] hover:opacity-90 border-[0.5px] border-[var(--accent-cherry)]/30 transition-all active:scale-95 flex items-center gap-1.5 cursor-pointer animate-pulse"
+                    >
+                      <Volume2 className="w-3.5 h-3.5" strokeWidth={1.65} />
+                      <span>停止提醒铃声</span>
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {phase === 'focus' && isReminderPlaying && (
                 <button
                   type="button"
-                  onClick={handleSkipBreak}
-                  className="mt-1 px-3.5 py-1.5 rounded-full text-xs font-medium text-[var(--accent-emerald)] bg-emerald-500/10 hover:bg-emerald-500/20 border-[0.5px] border-emerald-500/30 transition-all active:scale-95 flex items-center gap-1.5 cursor-pointer"
+                  onClick={stopActiveReminder}
+                  className="mt-1 px-3 py-1 rounded-full text-xs font-medium text-[var(--accent-cherry)] bg-[var(--accent-cherry-subtle)] hover:opacity-90 border-[0.5px] border-[var(--accent-cherry)]/30 transition-all active:scale-95 flex items-center gap-1.5 cursor-pointer animate-pulse"
                 >
-                  <span>跳过休息，开始下一轮专注</span>
-                  <ArrowRight className="w-3.5 h-3.5" strokeWidth={1.65} />
+                  <Volume2 className="w-3.5 h-3.5" strokeWidth={1.65} />
+                  <span>停止提醒铃声</span>
                 </button>
               )}
             </div>
@@ -422,7 +567,7 @@ export const CherryClockModal: React.FC<CherryClockModalProps> = ({
               />
             </svg>
 
-            {/* 伴侣大舞台组件容器 (220px) */}
+            {/* 伴侣大舞台组件容器 (220px，纯观赏无点击交互) */}
             <div className="relative w-[220px] h-[220px] flex items-center justify-center">
               {!isActiveSkinUnlocked ? (
                 <div className="flex flex-col items-center justify-center gap-2 text-center">
