@@ -355,6 +355,30 @@ class PokemonUnlockService {
       newlyReachedTiers: findNewlyReachedTiers(prevTasks, prevFocus, prevTasks, nextFocus),
     };
   }
+
+  unlockIdsForTest(ids: string[]): void {
+    const merged = Array.from(new Set([...this.state.unlockedIds, ...ids]));
+    this.commit({
+      ...this.state,
+      unlockedIds: merged,
+      initialFreeChance: 0,
+      firstEntryPromptDismissed: true,
+    });
+  }
+
+  grantProgressForTest(tasks: number, focus: number): void {
+    this.commit({
+      ...this.state,
+      currentTasks: this.state.currentTasks + Math.max(0, tasks),
+      currentFocus: this.state.currentFocus + Math.max(0, focus),
+      totalTasks: this.state.totalTasks + Math.max(0, tasks),
+      totalFocus: this.state.totalFocus + Math.max(0, focus),
+    });
+  }
+
+  resetForTest(): void {
+    this.commit(createInitialState());
+  }
 }
 
 function findNewlyReachedTiers(
@@ -373,7 +397,10 @@ function findNewlyReachedTiers(
 function getOrCreateUnlockService(): PokemonUnlockService {
   const g = globalThis as Record<string, any>;
   if (g[GLOBAL_UNLOCK_KEY]) {
-    return g[GLOBAL_UNLOCK_KEY] as PokemonUnlockService;
+    const existing = g[GLOBAL_UNLOCK_KEY] as PokemonUnlockService;
+    // 确保 Vite HMR 热更新后旧单例也能立刻挂载最新原型方法（如 DEV 测试方法）
+    Object.setPrototypeOf(existing, PokemonUnlockService.prototype);
+    return existing;
   }
   const created = new PokemonUnlockService();
   g[GLOBAL_UNLOCK_KEY] = created;
@@ -381,6 +408,24 @@ function getOrCreateUnlockService(): PokemonUnlockService {
 }
 
 export const pokemonUnlockService = getOrCreateUnlockService();
+
+if (import.meta.env.DEV && typeof window !== 'undefined') {
+  (window as any).__POKEMON_UNLOCK__ = {
+    unlockAll: () =>
+      pokemonUnlockService.unlockIdsForTest([
+        'poke-pikachu',
+        'poke-bulbasaur',
+        'poke-charmander',
+        'poke-squirtle',
+        'poke-eevee',
+        'poke-psyduck',
+        'poke-togepi',
+      ]),
+    addProgress: (tasks = 10, focus = 5) =>
+      pokemonUnlockService.grantProgressForTest(tasks, focus),
+    reset: () => pokemonUnlockService.resetForTest(),
+  };
+}
 
 const subscribeUnlock = (listener: () => void) => pokemonUnlockService.subscribe(listener);
 const getUnlockSnapshot = () => pokemonUnlockService.getVersion();

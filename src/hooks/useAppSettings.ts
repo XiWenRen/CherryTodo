@@ -1,5 +1,10 @@
 import { useState, useEffect, useCallback } from 'react';
 import { AppSettings, AppTheme } from '../types';
+import {
+  DEFAULT_POKEMON_VOICE_LOCALE,
+  normalizePokemonVoiceLocale,
+  setPokemonVoiceLocale,
+} from '../i18n/pokemonVoice';
 
 export const STORAGE_KEY_SETTINGS = 'jev_minimal_todo_settings_v1';
 
@@ -23,18 +28,25 @@ export function useAppSettings() {
         const endpoint = (!parsed.jevEndpoint || parsed.jevEndpoint.includes('ai-gateway.vercel.sh'))
           ? 'https://api.typesafe.ai/v1/systemone'
           : parsed.jevEndpoint;
+        const migratedGeminiModel =
+          parsed.geminiModel === 'gemini-2.5-flash-lite'
+            ? 'gemini-3.5-flash-lite'
+            : parsed.geminiModel === 'gemini-2.5-flash'
+              ? 'gemini-3.5-flash'
+              : (parsed.geminiModel || 'gemini-3.5-flash-lite');
         return {
           theme: 'obsidian',
           aiProvider: 'auto',
-          geminiModel: 'gemini-2.5-flash-lite',
           geminiApiKey: '',
           llmBaseUrl: '',
           llmApiKey: '',
           llmModel: '',
           ...parsed,
+          geminiModel: migratedGeminiModel,
           jevEndpoint: endpoint,
           jevApiKey: parsed.jevApiKey || (import.meta.env.VITE_JEV_API_KEY as string) || '',
-          allowFallback: parsed.allowFallback ?? false
+          allowFallback: parsed.allowFallback ?? false,
+          pokemonVoiceLocale: normalizePokemonVoiceLocale(parsed.pokemonVoiceLocale)
         };
       }
     } catch (e) {
@@ -42,7 +54,7 @@ export function useAppSettings() {
     }
     return {
       aiProvider: 'auto',
-      geminiModel: 'gemini-2.5-flash-lite',
+      geminiModel: 'gemini-3.5-flash-lite',
       geminiApiKey: '',
       llmBaseUrl: '',
       llmApiKey: '',
@@ -54,7 +66,8 @@ export function useAppSettings() {
       widgetWidth: 'compact',
       showCompleted: true,
       theme: 'obsidian',
-      allowFallback: false
+      allowFallback: false,
+      pokemonVoiceLocale: DEFAULT_POKEMON_VOICE_LOCALE
     };
   });
 
@@ -64,6 +77,12 @@ export function useAppSettings() {
     document.documentElement.setAttribute('data-theme', currentTheme);
     document.body.setAttribute('data-theme', currentTheme);
   }, [settings.theme]);
+
+  // Sync i18n Pokémon voice locale preference
+  useEffect(() => {
+    const resolved = setPokemonVoiceLocale(settings.pokemonVoiceLocale);
+    document.documentElement.setAttribute('data-pokemon-voice-locale', resolved);
+  }, [settings.pokemonVoiceLocale]);
 
   // Save settings to localStorage
   const handleSaveSettings = useCallback((newSettings: AppSettings) => {

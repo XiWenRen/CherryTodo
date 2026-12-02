@@ -1,11 +1,11 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Sparkles, SlidersHorizontal, Sun, CloudSun, Coffee, Moon, Footprints, Zap, BookOpen } from 'lucide-react';
+import { Sparkles, SlidersHorizontal, Sun, CloudSun, Coffee, Moon } from 'lucide-react';
 import { TaskItem } from '../types';
 import { OrganizeOptions } from './JevOrganizeConfirmModal';
 import { useActiveSkin } from '../plugins/skins/SkinRegistry';
 import { usePokemonUnlock, POKEMON_RARITY_TIERS } from '../plugins/skins/pokemonUnlock';
-import { playPokemonSkillSound } from '../utils/pokemonAudio';
+import { playPokemonDefaultCry, preloadPokemonAudio } from '../utils/pokemonAudio';
 import { CompanionRenderProps, CompanionActivityState, CompanionActionPreset } from '../plugins/skins/types';
 import { CherryIcon } from './CherryIcon';
 import { SPRING_FLUID, SPRING_BOUNCY } from '../design/motion';
@@ -40,13 +40,20 @@ export const FloatingProgressWidget: React.FC<FloatingProgressWidgetProps> = ({
   isMagnetized = false,
   isChomping = false,
   externalActionTrigger = null,
-  onPreviewSkillAttack,
+  onPreviewSkillAttack: _onPreviewSkillAttack,
   onOpenStarterPicker,
-  onOpenCompanionLibrary
+  onOpenCompanionLibrary: _onOpenCompanionLibrary
 }) => {
   const { activeSkin, allSkins, isActiveSkinUnlocked } = useActiveSkin();
   const { state: unlockState, isUnlocked: isThemeUnlocked } = usePokemonUnlock();
   const CompanionWidget = activeSkin.CompanionWidget;
+
+  // 预加载当前宝可梦的默认语音与技能语音，避免首次点击延迟
+  useEffect(() => {
+    if (isActiveSkinUnlocked && activeSkin.dexId) {
+      preloadPokemonAudio(activeSkin.dexId);
+    }
+  }, [isActiveSkinUnlocked, activeSkin.dexId]);
 
   // 检查当前是否有已实现且可立即解锁的宝可梦
   const hasReadyUnlock =
@@ -466,6 +473,10 @@ const CuteCompanionThought: React.FC<{ mood: 'wait' | 'magnet' | 'fed'; dexId?: 
       return;
     }
 
+    if (isActiveSkinUnlocked && activeSkin.dexId) {
+      playPokemonDefaultCry(activeSkin.dexId);
+    }
+
     startFullRunSequence();
 
     // 展开/收起向左气泡
@@ -748,7 +759,7 @@ const CuteCompanionThought: React.FC<{ mood: 'wait' | 'magnet' | 'fed'; dexId?: 
                 )}
               </div>
 
-              {!isActiveSkinUnlocked && unlockState.initialFreeChance > 0 ? (
+              {!isActiveSkinUnlocked && unlockState.initialFreeChance > 0 && (
                 <div className="mt-2.5 pt-2 border-t border-[var(--border-hairline)] flex flex-col gap-1.5">
                   <button
                     type="button"
@@ -760,63 +771,6 @@ const CuteCompanionThought: React.FC<{ mood: 'wait' | 'magnet' | 'fed'; dexId?: 
                   >
                     <Sparkles className="w-3.5 h-3.5 stroke-[1.8]" />
                     <span>选择初始宝可梦伙伴 (1 次机会)</span>
-                  </button>
-                </div>
-              ) : (
-                <div className="mt-2.5 pt-2 border-t border-[var(--border-hairline)] flex items-center justify-between gap-1.5 flex-wrap">
-                  <div className="flex items-center gap-1.5">
-                    {activeSkin.skillName && isActiveSkinUnlocked && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => triggerCompanionAction('runjump')}
-                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium border-[0.5px] transition-all active:scale-95 cursor-pointer ${
-                            actionOverride === 'runjump'
-                              ? 'bg-[var(--chip-hover)] text-[var(--text-main)] border-[var(--text-muted)]'
-                              : 'bg-[var(--chip-bg)] hover:bg-[var(--chip-hover)] text-[var(--text-sub)] hover:text-[var(--text-main)] border-[var(--border-hairline)]'
-                          }`}
-                        >
-                          <Footprints className="w-3 h-3 stroke-[1.65]" />
-                          <span>跑跳</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (onPreviewSkillAttack) {
-                              setIsPopoverOpen(false);
-                              onPreviewSkillAttack();
-                            } else {
-                              playPokemonSkillSound(isActiveSkinUnlocked ? activeSkin.dexId : undefined);
-                              triggerCompanionAction('skill');
-                            }
-                          }}
-                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium border-[0.5px] transition-all active:scale-95 cursor-pointer ${
-                            actionOverride === 'skill'
-                              ? 'bg-amber-500/20 text-[var(--accent-amber)] border-amber-500/40'
-                              : 'bg-[var(--chip-bg)] hover:bg-[var(--chip-hover)] text-[var(--accent-amber)] border-[var(--border-hairline)]'
-                          }`}
-                        >
-                          <Zap className="w-3 h-3 stroke-[1.65]" />
-                          <span>{activeSkin.skillName}</span>
-                        </button>
-                      </>
-                    )}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsPopoverOpen(false);
-                      onOpenCompanionLibrary?.();
-                    }}
-                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium border-[0.5px] transition-all active:scale-95 cursor-pointer ${
-                      hasReadyUnlock
-                        ? 'bg-emerald-500/15 text-[var(--accent-emerald)] border-emerald-500/40 hover:bg-emerald-500/25'
-                        : 'bg-[var(--chip-bg)] hover:bg-[var(--chip-hover)] text-[var(--text-sub)] hover:text-[var(--text-main)] border-[var(--border-hairline)]'
-                    }`}
-                    title={`本轮进度：${unlockState.currentTasks} 任务 · ${unlockState.currentFocus} 专注`}
-                  >
-                    <BookOpen className="w-3 h-3 stroke-[1.65]" />
-                    <span>{hasReadyUnlock ? '可解锁' : '图鉴'}</span>
                   </button>
                 </div>
               )}

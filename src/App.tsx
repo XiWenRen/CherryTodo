@@ -82,7 +82,12 @@ import { useAppSettings, THEMES, ThemeIconKey } from './hooks/useAppSettings';
 import { useAuthSession } from './hooks/useAuthSession';
 import { useCherryFocus } from './hooks/useCherryFocus';
 import { playCherryCompletionChime } from './utils/cherryAudio';
-import { hasPokemonFeedSound, playPokemonFeedSound, playPokemonSkillSound } from './utils/pokemonAudio';
+import {
+  hasPokemonFeedSound,
+  playPokemonFeedSound,
+  playPokemonSkillSound,
+  playPokemonSkillWithSyncCue,
+} from './utils/pokemonAudio';
 import { SPRING_SNAPPY, SHEET_VARIANTS } from './design/motion';
 
 const STORAGE_KEY_GUEST_TASKS_OLD = 'jev_minimal_todo_guest_tasks_v1';
@@ -1220,92 +1225,81 @@ export default function App() {
     return { origin, target, cardRects };
   };
 
-  const triggerSkillShowcase = () => {
-    if (isSkillAttackRunningRef.current || !isActiveSkinUnlocked || !activeSkin.dexId || !activeSkin.skillName) return;
+  const launchSyncedSkillVfx = (onImpactOrganize?: (label: string) => void) => {
+    if (isSkillAttackRunningRef.current || !isActiveSkinUnlocked || !activeSkin.dexId || !activeSkin.skillName) {
+      return false;
+    }
     isSkillAttackRunningRef.current = true;
-    const { origin, target, cardRects } = collectSkillAttackGeometry();
-    const seq = Date.now();
     const isMetronome = activeSkin.dexId === 175;
     const metronomeTarget = isMetronome ? rollMetronomeTarget() : undefined;
-    setExternalCompanionAction({ preset: 'skill', seq });
-    if (isMetronome && metronomeTarget) {
-      playPokemonSkillSound(activeSkin.dexId);
-      setTimeout(() => {
-        playPokemonSkillSound(activeSkin.dexId, metronomeTarget.dexId);
-      }, 420);
-    } else {
-      playPokemonSkillSound(activeSkin.dexId);
-    }
-    setSkillAttackPayload({
-      id: seq,
-      dexId: activeSkin.dexId,
-      petName: activeSkin.name,
-      skillName: activeSkin.skillName,
-      accentColor: activeSkin.accentColor || '#EAB308',
-      origin,
-      target,
-      cardRects,
-      metronomeTarget,
-    });
-    setTimeout(() => {
-      setIsTaskListHit(true);
-      setTimeout(() => setIsTaskListHit(false), 380);
-    }, isMetronome ? 700 : 360);
-    setTimeout(() => {
-      setSkillAttackPayload(null);
-      isSkillAttackRunningRef.current = false;
-    }, isMetronome ? 1900 : 1500);
-  };
+    const dexId = activeSkin.dexId;
+    const petName = activeSkin.name;
+    const skillName = activeSkin.skillName;
+    const accentColor = activeSkin.accentColor || '#EAB308';
 
-  const handleExecuteAutoOrganize = async (options: OrganizeOptions) => {
-    if (isSkillAttackRunningRef.current) return;
+    const label = metronomeTarget
+      ? `${petName}施放「${skillName} → ${metronomeTarget.skillName}」`
+      : `${petName}施放「${skillName}」`;
 
-    if (isActiveSkinUnlocked && activeSkin.dexId && activeSkin.skillName) {
-      isSkillAttackRunningRef.current = true;
+    // 蓄力动作立即启动，伴随语音起手
+    setExternalCompanionAction({ preset: 'skill', seq: Date.now() });
+
+    const fireVisualBurst = () => {
       const { origin, target, cardRects } = collectSkillAttackGeometry();
-
       const seq = Date.now();
-      const isMetronome = activeSkin.dexId === 175;
-      const metronomeTarget = isMetronome ? rollMetronomeTarget() : undefined;
       setExternalCompanionAction({ preset: 'skill', seq });
-      if (isMetronome && metronomeTarget) {
-        playPokemonSkillSound(activeSkin.dexId);
-        setTimeout(() => {
-          playPokemonSkillSound(activeSkin.dexId, metronomeTarget.dexId);
-        }, 420);
-      } else {
-        playPokemonSkillSound(activeSkin.dexId);
-      }
       setSkillAttackPayload({
         id: seq,
-        dexId: activeSkin.dexId,
-        petName: activeSkin.name,
-        skillName: activeSkin.skillName,
-        accentColor: activeSkin.accentColor || '#EAB308',
+        dexId,
+        petName,
+        skillName,
+        accentColor,
         origin,
         target,
         cardRects,
         metronomeTarget,
       });
 
-      const label = metronomeTarget
-        ? `${activeSkin.name}施放「${activeSkin.skillName} → ${metronomeTarget.skillName}」`
-        : `${activeSkin.name}施放「${activeSkin.skillName}」`;
+      const hitDelay = isMetronome ? 780 : onImpactOrganize ? 520 : 360;
       setTimeout(() => {
         setIsTaskListHit(true);
         setTimeout(() => setIsTaskListHit(false), 380);
-      }, isMetronome ? 780 : 520);
+      }, hitDelay);
 
-      setTimeout(() => {
-        void applyAutoOrganize(options, label);
-      }, isMetronome ? 920 : 680);
+      if (onImpactOrganize) {
+        setTimeout(() => {
+          onImpactOrganize(label);
+        }, isMetronome ? 920 : 680);
+      }
 
       setTimeout(() => {
         setSkillAttackPayload(null);
         isSkillAttackRunningRef.current = false;
       }, isMetronome ? 1900 : 1500);
-      return;
+    };
+
+    if (isMetronome && metronomeTarget) {
+      playPokemonSkillSound(dexId);
+      setTimeout(() => {
+        playPokemonSkillWithSyncCue(metronomeTarget.dexId, fireVisualBurst);
+      }, 420);
+    } else {
+      playPokemonSkillWithSyncCue(dexId, fireVisualBurst);
     }
+    return true;
+  };
+
+  const triggerSkillShowcase = () => {
+    launchSyncedSkillVfx();
+  };
+
+  const handleExecuteAutoOrganize = async (options: OrganizeOptions) => {
+    if (isSkillAttackRunningRef.current) return;
+
+    const launched = launchSyncedSkillVfx((label) => {
+      void applyAutoOrganize(options, label);
+    });
+    if (launched) return;
 
     await applyAutoOrganize(options);
   };

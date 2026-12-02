@@ -29,7 +29,7 @@ export interface CherrySubtask {
 
 export type AiProviderType = 'auto' | 'gemini' | 'openai-compatible' | 'jev';
 
-export type GeminiModelId = 'gemini-2.5-flash-lite' | 'gemini-2.5-flash';
+export type GeminiModelId = 'gemini-3.5-flash-lite' | 'gemini-3.5-flash';
 
 export interface TaskItem {
   id: string;
@@ -85,6 +85,42 @@ export interface JevCleanupItem {
   confidence: number;
 }
 
+export type OrganizeActionType =
+  | 'promote_today'
+  | 'reschedule'
+  | 'archive_planning'
+  | 'suggest_cleanup'
+  | 'keep';
+
+export interface OrganizeActionItem {
+  taskId: string;
+  action: OrganizeActionType;
+  newCategory?: TaskCategory;
+  newUrgencyScore?: number;
+  newDueDate?: string;
+  newDueDateIso?: string;
+  newDueTimestamp?: number;
+  reason: string;
+}
+
+export interface OrganizeDuplicatePair {
+  taskIdA: string;
+  taskIdB: string;
+  reason: string;
+}
+
+export interface OrganizePlanResponse {
+  adviceSummary: string;
+  actions: OrganizeActionItem[];
+  duplicatePairs: OrganizeDuplicatePair[];
+  source: string;
+  provider: string;
+  model?: string;
+  durationMs: number;
+}
+
+import type { PokemonVoiceLocale } from './i18n/pokemonVoice';
+
 export type AppTheme = 'obsidian' | 'paper' | 'sand' | 'mist';
 
 export interface AppSettings {
@@ -104,4 +140,5 @@ export interface AppSettings {
   cherryDurationMinutes?: number; // 樱桃时钟默认时长（分钟），默认25
   cherrySoundEnabled?: boolean;  // 樱桃时钟到期提示音，默认开启
   allowFallback?: boolean; // 是否允许降级到 Cherry 本地引擎（默认关闭）
+  pokemonVoiceLocale?: PokemonVoiceLocale; // 宝可梦伴侣语音语言（默认日文原版 'ja'）
 }
