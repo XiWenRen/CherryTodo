@@ -1,9 +1,17 @@
 import { GoogleGenAI, ThinkingLevel } from '@google/genai';
 import {
+  DAY_MS,
+  DEFAULT_TZ_OFFSET_MINUTES,
+  getWallClockParts,
+  normalizeTzOffsetMinutes,
+  pad2
+} from '../../src/shared/time/index.js';
+import {
   EffectiveProvider,
   GeminiModelId,
   ProviderCallResult,
   ProviderRequestConfig,
+  StructuredRecurrenceIntent,
   StructuredTaskExtraction,
   StructuredTemporalIntent
 } from './types.js';
@@ -63,6 +71,39 @@ export const TASK_EXTRACTION_JSON_SCHEMA = {
       },
       required: ['mode']
     },
+    recurrence: {
+      type: 'object',
+      description: '仅当任务具有周期性、重复性或特殊循环规律时填写',
+      properties: {
+        isRecurring: { type: 'boolean' },
+        frequency: {
+          type: 'string',
+          enum: ['daily', 'workdays', 'weekends', 'weekly', 'monthly', 'yearly']
+        },
+        interval: { type: 'integer', minimum: 1, description: '间隔周期数，默认1；隔天=daily+2，每两周=weekly+2，每季度=monthly+3' },
+        byWeekdays: {
+          type: 'array',
+          items: { type: 'integer', minimum: 1, maximum: 7 },
+          description: '1=周一..7=周日'
+        },
+        byMonthDay: { type: 'integer', description: '1-31，或-1表示每月最后一天' },
+        byMonth: { type: 'integer', minimum: 1, maximum: 12 },
+        bySetPos: {
+          type: 'object',
+          properties: {
+            nth: { type: 'integer', enum: [1, 2, 3, 4, -1] },
+            weekday: { type: 'integer', minimum: 1, maximum: 7 }
+          },
+          required: ['nth', 'weekday']
+        },
+        timeOfDay: { type: 'string', description: 'HH:MM 24小时制' },
+        anchorMode: { type: 'string', enum: ['schedule', 'completion'] },
+        endType: { type: 'string', enum: ['never', 'until', 'count'] },
+        untilDate: { type: 'string', description: 'YYYY-MM-DD' },
+        maxCount: { type: 'integer', minimum: 1 }
+      },
+      required: ['isRecurring']
+    },
     needsCleanup: {
       type: 'boolean',
       description: '是否明显为无实质意义测试废话或已过期冗余'
@@ -73,21 +114,17 @@ export const TASK_EXTRACTION_JSON_SCHEMA = {
 
 const WEEKDAYS_ZH = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
 
-function formatReferenceHeader(now: Date): string {
-  const pad = (n: number) => String(n).padStart(2, '0');
-  const y = now.getFullYear();
-  const m = pad(now.getMonth() + 1);
-  const d = pad(now.getDate());
-  const hh = pad(now.getHours());
-  const mm = pad(now.getMinutes());
-  const wd = WEEKDAYS_ZH[now.getDay()];
-  return `${y}-${m}-${d} ${hh}:${mm} (${wd})`;
+function formatReferenceHeader(nowMs: number, tzOffsetMinutes: number): string {
+  const p = getWallClockParts(nowMs, tzOffsetMinutes);
+  const wd = WEEKDAYS_ZH[p.weekday];
+  return `${p.year}-${pad2(p.month)}-${pad2(p.day)} ${pad2(p.hour)}:${pad2(p.minute)} (${wd})`;
 }
 
 export function buildExtractionPrompt(
   rawText: string,
   referenceDate: Date = new Date(),
-  userTags?: string[]
+  userTags?: string[],
+  tzOffsetMinutes: number = DEFAULT_TZ_OFFSET_MINUTES
 ): string {
   const cleanUserTags = Array.from(
     new Set(
@@ -101,14 +138,18 @@ export function buildExtractionPrompt(
     ? `已有标签(语义相近优先复用):${cleanUserTags.join(',')}\n`
     : '';
 
-  const pad = (n: number) => String(n).padStart(2, '0');
-  const todayYmd = `${referenceDate.getFullYear()}-${pad(referenceDate.getMonth() + 1)}-${pad(referenceDate.getDate())}`;
-  const tomorrow = new Date(referenceDate.getFullYear(), referenceDate.getMonth(), referenceDate.getDate() + 1);
-  const tomorrowYmd = `${tomorrow.getFullYear()}-${pad(tomorrow.getMonth() + 1)}-${pad(tomorrow.getDate())}`;
+  const nowMs = referenceDate instanceof Date && !isNaN(referenceDate.getTime())
+    ? referenceDate.getTime()
+    : Date.now();
+  const tzOffset = normalizeTzOffsetMinutes(tzOffsetMinutes);
+  const pNow = getWallClockParts(nowMs, tzOffset);
+  const todayYmd = `${pNow.year}-${pad2(pNow.month)}-${pad2(pNow.day)}`;
+  const pTom = getWallClockParts(nowMs + DAY_MS, tzOffset);
+  const tomorrowYmd = `${pTom.year}-${pad2(pTom.month)}-${pad2(pTom.day)}`;
 
-  return `当前基准:${formatReferenceHeader(referenceDate)}
+  return `当前基准:${formatReferenceHeader(nowMs, tzOffset)}
 ${tagLine}规则:
-- cleanTitle:精简动作短语,去时间/口语废话/#标签
+- cleanTitle:精简动作短语,去时间/周期重复词/口语废话/#标签
 - category:即刻完成(今日/紧急)|近期完成(几天/本周)|规划待办(长期/随时)
 - urgencyLevel:1-5整数
 - tags:1-2个2-6字具体事件或主体标签(禁工作/生活/学习/测试/待办/任务等宽泛词及介词残片)
@@ -117,8 +158,13 @@ ${tagLine}规则:
   * 仅在明确说出钟点(如下午3点/13:00-14:00/明早9点半)时用exact_datetime(填date,startTime,可选endTime)
   * 只说日期或截止日(如今天要完成/明天交周报/周五前提交)未说具体几点,必须用exact_date_only+date+preferredPeriod="end_of_day",严禁把基准时间钟点抄入startTime!
   * 其它:relative_offset(offsetMinutes)|fuzzy_long_term|none;preferredPeriod可选morning/noon/afternoon/evening/end_of_day/any
+- recurrence(仅重复/周期/规律性任务填写,普通一次性任务省略或isRecurring=false):
+  * frequency:daily|workdays|weekends|weekly|monthly|yearly;interval>=1(隔天=daily+2,每季度=monthly+3)
+  * byWeekdays:[1..7](1=周一..7=周日);byMonthDay:1..31或-1(月末);bySetPos:{nth:1..4|-1,weekday:1..7}(如每月第1个周一/最后一个周五)
+  * timeOfDay:"HH:MM";anchorMode:"schedule"|"completion"(完成后每N天填completion)
 例1:"今天要完成接口文档"->exact_date_only,date="${todayYmd}",preferredPeriod="end_of_day"
 例2:"明天下午3点开评审会"->exact_datetime,date="${tomorrowYmd}",startTime="15:00"
+例3:"每周一三五晚上8点跑步"->recurrence:{isRecurring:true,frequency:"weekly",interval:1,byWeekdays:[1,3,5],timeOfDay:"20:00"}
 输入:${JSON.stringify(rawText)}`;
 }
 
@@ -231,12 +277,54 @@ export function sanitizeExtraction(
     estimatedMinutes: typeof rawTemporal.estimatedMinutes === 'number' ? rawTemporal.estimatedMinutes : undefined
   };
 
+  const validFreqs = ['daily', 'workdays', 'weekends', 'weekly', 'monthly', 'yearly'] as const;
+  let recurrence: StructuredRecurrenceIntent | undefined;
+  const rawRec = raw?.recurrence;
+  if (rawRec && typeof rawRec === 'object' && rawRec.isRecurring === true && validFreqs.includes(rawRec.frequency)) {
+    const byWeekdays = Array.isArray(rawRec.byWeekdays)
+      ? Array.from(new Set<number>(rawRec.byWeekdays.map((n: any) => Math.trunc(Number(n))).filter((n: number) => n >= 1 && n <= 7))).sort((a, b) => a - b)
+      : undefined;
+    const byMonthDayRaw = typeof rawRec.byMonthDay === 'number' ? Math.trunc(rawRec.byMonthDay) : undefined;
+    const byMonthDay = byMonthDayRaw !== undefined && (byMonthDayRaw === -1 || (byMonthDayRaw >= 1 && byMonthDayRaw <= 31))
+      ? byMonthDayRaw
+      : undefined;
+    const byMonthRaw = typeof rawRec.byMonth === 'number' ? Math.trunc(rawRec.byMonth) : undefined;
+    const byMonth = byMonthRaw !== undefined && byMonthRaw >= 1 && byMonthRaw <= 12 ? byMonthRaw : undefined;
+    let bySetPos: StructuredRecurrenceIntent['bySetPos'];
+    if (rawRec.bySetPos && typeof rawRec.bySetPos === 'object') {
+      const nth = Math.trunc(Number(rawRec.bySetPos.nth));
+      const wd = Math.trunc(Number(rawRec.bySetPos.weekday));
+      if (([1, 2, 3, 4, -1] as number[]).includes(nth) && wd >= 1 && wd <= 7) {
+        bySetPos = { nth: nth as 1 | 2 | 3 | 4 | -1, weekday: wd };
+      }
+    }
+    const timeOfDay = typeof rawRec.timeOfDay === 'string' && /^\d{1,2}:\d{2}$/.test(rawRec.timeOfDay.trim())
+      ? rawRec.timeOfDay.trim().replace(/^(\d):/, '0$1:')
+      : undefined;
+    const endType = ['never', 'until', 'count'].includes(rawRec.endType) ? rawRec.endType : 'never';
+    recurrence = {
+      isRecurring: true,
+      frequency: rawRec.frequency,
+      interval: typeof rawRec.interval === 'number' && rawRec.interval >= 1 ? Math.trunc(rawRec.interval) : 1,
+      byWeekdays: byWeekdays && byWeekdays.length > 0 ? byWeekdays : undefined,
+      byMonthDay,
+      byMonth,
+      bySetPos,
+      timeOfDay,
+      anchorMode: rawRec.anchorMode === 'completion' ? 'completion' : 'schedule',
+      endType,
+      untilDate: typeof rawRec.untilDate === 'string' ? rawRec.untilDate.trim() : undefined,
+      maxCount: typeof rawRec.maxCount === 'number' && rawRec.maxCount >= 1 ? Math.trunc(rawRec.maxCount) : undefined
+    };
+  }
+
   return {
     cleanTitle,
     category,
     urgencyLevel,
     tags: mergedTags.slice(0, 3),
     temporal,
+    recurrence,
     needsCleanup: Boolean(raw?.needsCleanup)
   };
 }
@@ -307,12 +395,13 @@ export async function callGeminiStructuredProvider(
     model?: GeminiModelId | string;
     referenceDate?: Date;
     userTags?: string[];
+    tzOffsetMinutes?: number;
   }
 ): Promise<ProviderCallResult> {
   const start = Date.now();
   const model = normalizeGeminiModel(opts.model);
   const ai = getGeminiClient(opts.apiKey.trim());
-  const prompt = buildExtractionPrompt(rawText, opts.referenceDate, opts.userTags);
+  const prompt = buildExtractionPrompt(rawText, opts.referenceDate, opts.userTags, opts.tzOffsetMinutes);
 
   let resp: any;
   try {
@@ -324,7 +413,7 @@ export async function callGeminiStructuredProvider(
         responseJsonSchema: TASK_EXTRACTION_JSON_SCHEMA,
         thinkingConfig: buildGeminiThinkingConfig(model),
         temperature: 0.1,
-        maxOutputTokens: 256
+        maxOutputTokens: 360
       }
     });
   } catch (err: any) {
@@ -336,7 +425,7 @@ export async function callGeminiStructuredProvider(
         config: {
           responseMimeType: 'application/json',
           temperature: 0.1,
-          maxOutputTokens: 256
+          maxOutputTokens: 360
         }
       });
     } else {
@@ -363,6 +452,7 @@ export async function callOpenAICompatibleProvider(
     model?: string;
     referenceDate?: Date;
     userTags?: string[];
+    tzOffsetMinutes?: number;
   }
 ): Promise<ProviderCallResult> {
   const start = Date.now();
@@ -370,14 +460,14 @@ export async function callOpenAICompatibleProvider(
   const baseUrl = opts.baseUrl.trim().replace(/\/+$/, '');
   const endpointUrl = baseUrl.endsWith('/chat/completions') ? baseUrl : `${baseUrl}/chat/completions`;
 
-  const prompt = buildExtractionPrompt(rawText, opts.referenceDate, opts.userTags);
+  const prompt = buildExtractionPrompt(rawText, opts.referenceDate, opts.userTags, opts.tzOffsetMinutes);
 
   const requestBody: Record<string, any> = {
     model,
     messages: [
       {
         role: 'system',
-        content: '只输出合法JSON:{cleanTitle,category,urgencyLevel,tags,temporal:{mode,date,startTime,endTime,offsetMinutes,preferredPeriod}}'
+        content: '只输出合法JSON:{cleanTitle,category,urgencyLevel,tags,temporal:{mode,date,startTime,endTime,offsetMinutes,preferredPeriod},recurrence?:{isRecurring,frequency,interval,byWeekdays,byMonthDay,bySetPos,timeOfDay,anchorMode}}'
       },
       {
         role: 'user',
@@ -386,7 +476,7 @@ export async function callOpenAICompatibleProvider(
     ],
     response_format: { type: 'json_object' },
     temperature: 0.1,
-    max_tokens: 180
+    max_tokens: 280
   };
 
   // Disable CoT/thinking on Volcengine Ark & Alibaba Bailian reasoning/hybrid models

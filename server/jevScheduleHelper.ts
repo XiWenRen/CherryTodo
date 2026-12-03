@@ -16,6 +16,13 @@ import {
   extractDomainKeywords,
   buildDynamicTitleCriteria
 } from '../src/shared/nlp/index.js';
+import {
+  DEFAULT_TZ_OFFSET_MINUTES,
+  getWallClockParts,
+  isSameCalendarDayTz,
+  normalizeTzOffsetMinutes,
+  pad2
+} from '../src/shared/time/index.js';
 
 export {
   extractSubjectEntities,
@@ -237,17 +244,22 @@ export function buildDynamicTagCriteria(
 export function buildScheduleContextAndHourCriteria(
   todayTasks?: ScheduledTaskSummary[],
   rawText: string = '',
-  referenceDate: Date = new Date()
+  referenceDate: Date = new Date(),
+  tzOffsetMinutes: number = DEFAULT_TZ_OFFSET_MINUTES
 ): {
   enrichedState: string;
   targetHourCriteria: Record<string, string>;
   freeWindowSummary: string;
 } {
-  const now = referenceDate || new Date();
-  const currentHour = now.getHours();
-  const currentMinute = now.getMinutes();
-  const pad = (n: number) => n.toString().padStart(2, '0');
-  const nowStr = `${pad(currentHour)}:${pad(currentMinute)}`;
+  const nowMs = referenceDate instanceof Date && !isNaN(referenceDate.getTime())
+    ? referenceDate.getTime()
+    : Date.now();
+  const tzOffset = normalizeTzOffsetMinutes(tzOffsetMinutes);
+  const pad = pad2;
+  const nowParts = getWallClockParts(nowMs, tzOffset);
+  const currentHour = nowParts.hour;
+  const currentMinute = nowParts.minute;
+  const nowStr = `${pad2(currentHour)}:${pad2(currentMinute)}`;
 
   // Parse occupied intervals for today
   const occupiedSlots: { startMin: number; endMin: number; title: string; label: string }[] = [];
@@ -261,17 +273,17 @@ export function buildScheduleContextAndHourCriteria(
 
       // Extract hour from dueTimestamp or dueDateIso or dueDate string
       if (task.dueTimestamp) {
-        const d = new Date(task.dueTimestamp);
-        // Only if same day
-        if (d.getDate() === now.getDate() && d.getMonth() === now.getMonth()) {
-          startH = d.getHours();
-          startM = d.getMinutes();
+        if (isSameCalendarDayTz(task.dueTimestamp, nowMs, tzOffset)) {
+          const tp = getWallClockParts(task.dueTimestamp, tzOffset);
+          startH = tp.hour;
+          startM = tp.minute;
         }
       } else if (task.dueDateIso) {
-        const d = new Date(task.dueDateIso);
-        if (d.getDate() === now.getDate() && d.getMonth() === now.getMonth()) {
-          startH = d.getHours();
-          startM = d.getMinutes();
+        const parsedMs = Date.parse(task.dueDateIso);
+        if (!Number.isNaN(parsedMs) && isSameCalendarDayTz(parsedMs, nowMs, tzOffset)) {
+          const tp = getWallClockParts(parsedMs, tzOffset);
+          startH = tp.hour;
+          startM = tp.minute;
         }
       } else if (task.dueDate && task.dueDate.includes(':')) {
         const match = /(\d{1,2})[:：](\d{2})/.exec(task.dueDate);
@@ -383,7 +395,7 @@ export function buildScheduleContextAndHourCriteria(
   let enrichedState = rawText;
   if (occupiedSlots.length > 0) {
     const occupiedLines = occupiedSlots.map(s => `- ${s.label} [已占用] ${s.title}`).join('\n');
-    enrichedState = `【当前时间基准】${now.toLocaleDateString('zh-CN')} ${nowStr}\n【今日已有日程与占用】\n${occupiedLines}\n【今日可用空闲时段】\n${freeWindowSummary}\n\n【待排程新任务】\n用户输入: "${rawText}"`;
+    enrichedState = `【当前时间基准】${nowParts.year}/${nowParts.month}/${nowParts.day} ${nowStr}\n【今日已有日程与占用】\n${occupiedLines}\n【今日可用空闲时段】\n${freeWindowSummary}\n\n【待排程新任务】\n用户输入: "${rawText}"`;
   }
 
   return {

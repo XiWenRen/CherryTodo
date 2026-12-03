@@ -21,6 +21,11 @@ export interface DBTask {
   cherrySubtasks?: any[];
   isStale?: boolean;
   jevConfidence?: number;
+  recurrence?: any;
+  recurrenceSeriesId?: string;
+  recurrenceOccurrence?: number;
+  isRecurrenceHistory?: boolean;
+  recurrenceStatus?: 'completed' | 'missed' | 'skipped';
 }
 
 export interface AppUserRecord {
@@ -83,7 +88,12 @@ export async function ensureTables(sql: any) {
         is_stale BOOLEAN DEFAULT FALSE,
         notes JSONB DEFAULT '[]'::jsonb,
         cherry_subtasks JSONB DEFAULT '[]'::jsonb,
-        jev_confidence REAL
+        jev_confidence REAL,
+        recurrence JSONB,
+        recurrence_series_id VARCHAR(128),
+        recurrence_occurrence INT,
+        is_recurrence_history BOOLEAN DEFAULT FALSE,
+        recurrence_status VARCHAR(32)
       );
     `;
 
@@ -92,6 +102,11 @@ export async function ensureTables(sql: any) {
     await sql`ALTER TABLE jev_tasks ADD COLUMN IF NOT EXISTS notes JSONB DEFAULT '[]'::jsonb;`.catch(() => {});
     await sql`ALTER TABLE jev_tasks ADD COLUMN IF NOT EXISTS cherry_subtasks JSONB DEFAULT '[]'::jsonb;`.catch(() => {});
     await sql`ALTER TABLE jev_tasks ADD COLUMN IF NOT EXISTS due_timestamp BIGINT;`.catch(() => {});
+    await sql`ALTER TABLE jev_tasks ADD COLUMN IF NOT EXISTS recurrence JSONB;`.catch(() => {});
+    await sql`ALTER TABLE jev_tasks ADD COLUMN IF NOT EXISTS recurrence_series_id VARCHAR(128);`.catch(() => {});
+    await sql`ALTER TABLE jev_tasks ADD COLUMN IF NOT EXISTS recurrence_occurrence INT;`.catch(() => {});
+    await sql`ALTER TABLE jev_tasks ADD COLUMN IF NOT EXISTS is_recurrence_history BOOLEAN DEFAULT FALSE;`.catch(() => {});
+    await sql`ALTER TABLE jev_tasks ADD COLUMN IF NOT EXISTS recurrence_status VARCHAR(32);`.catch(() => {});
     await sql`ALTER TABLE jev_tasks ALTER COLUMN priority DROP NOT NULL;`.catch(() => {});
     await sql`ALTER TABLE jev_tasks ALTER COLUMN priority SET DEFAULT 'normal';`.catch(() => {});
 
@@ -242,7 +257,12 @@ export async function fetchAllTasksFromDB(userId: string): Promise<DBTask[] | nu
     isStale: Boolean(r.is_stale),
     notes: Array.isArray(r.notes) ? r.notes : [],
     cherrySubtasks: Array.isArray(r.cherry_subtasks) ? r.cherry_subtasks : [],
-    jevConfidence: r.jev_confidence ?? undefined
+    jevConfidence: r.jev_confidence ?? undefined,
+    recurrence: r.recurrence || undefined,
+    recurrenceSeriesId: r.recurrence_series_id || undefined,
+    recurrenceOccurrence: r.recurrence_occurrence !== null && r.recurrence_occurrence !== undefined ? Number(r.recurrence_occurrence) : undefined,
+    isRecurrenceHistory: Boolean(r.is_recurrence_history),
+    recurrenceStatus: r.recurrence_status || undefined
   }));
 }
 
@@ -259,12 +279,14 @@ export async function upsertTaskToDB(task: DBTask, userId: string): Promise<bool
   const tagsJson = JSON.stringify(task.tags || []);
   const notesJson = JSON.stringify(task.notes || []);
   const cherrySubtasksJson = JSON.stringify(task.cherrySubtasks || []);
+  const recurrenceJson = task.recurrence ? JSON.stringify(task.recurrence) : null;
   const priorityVal = task.priority || 'normal';
   const rawInputVal = task.rawInput || task.title || '';
   const titleVal = task.title || '无标题待办';
   const categoryVal = task.category || '即刻完成';
   const completedVal = Boolean(task.completed);
   const isStaleVal = Boolean(task.isStale);
+  const isRecurrenceHistoryVal = Boolean(task.isRecurrenceHistory);
   const now = Date.now();
   const createdAtVal = task.createdAt || now;
   const updatedAtVal = task.updatedAt || now;
@@ -274,11 +296,13 @@ export async function upsertTaskToDB(task: DBTask, userId: string): Promise<bool
     INSERT INTO jev_tasks (
       id, user_id, title, raw_input, category, priority, urgency_score, 
       tags, due_date, due_date_iso, due_timestamp, completed, completed_at, 
-      created_at, updated_at, is_stale, notes, cherry_subtasks, jev_confidence
+      created_at, updated_at, is_stale, notes, cherry_subtasks, jev_confidence,
+      recurrence, recurrence_series_id, recurrence_occurrence, is_recurrence_history, recurrence_status
     ) VALUES (
       ${task.id}, ${userId}, ${titleVal}, ${rawInputVal}, ${categoryVal}, ${priorityVal}, ${task.urgencyScore ?? 0.5},
       ${tagsJson}::jsonb, ${task.dueDate || null}, ${task.dueDateIso || null}, ${task.dueTimestamp || null}, ${completedVal}, ${task.completedAt || null},
-      ${createdAtVal}, ${updatedAtVal}, ${isStaleVal}, ${notesJson}::jsonb, ${cherrySubtasksJson}::jsonb, ${task.jevConfidence || null}
+      ${createdAtVal}, ${updatedAtVal}, ${isStaleVal}, ${notesJson}::jsonb, ${cherrySubtasksJson}::jsonb, ${task.jevConfidence || null},
+      ${recurrenceJson}::jsonb, ${task.recurrenceSeriesId || null}, ${task.recurrenceOccurrence ?? null}, ${isRecurrenceHistoryVal}, ${task.recurrenceStatus || null}
     )
     ON CONFLICT (id) DO UPDATE SET
       user_id = EXCLUDED.user_id,
@@ -297,7 +321,12 @@ export async function upsertTaskToDB(task: DBTask, userId: string): Promise<bool
       is_stale = EXCLUDED.is_stale,
       notes = EXCLUDED.notes,
       cherry_subtasks = EXCLUDED.cherry_subtasks,
-      jev_confidence = EXCLUDED.jev_confidence
+      jev_confidence = EXCLUDED.jev_confidence,
+      recurrence = EXCLUDED.recurrence,
+      recurrence_series_id = EXCLUDED.recurrence_series_id,
+      recurrence_occurrence = EXCLUDED.recurrence_occurrence,
+      is_recurrence_history = EXCLUDED.is_recurrence_history,
+      recurrence_status = EXCLUDED.recurrence_status
     WHERE (jev_tasks.user_id = ${userId} OR jev_tasks.user_id IS NULL);
   `;
 

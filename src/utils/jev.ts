@@ -14,6 +14,18 @@ import {
   OrganizePlanResponse
 } from '../types';
 import { extractSubjectEntities, parseChineseDateTime, cleanTaskTitle, parseChineseOrArabicNum } from '../shared/nlp/index.js';
+import {
+  formatIsoWithOffset,
+  getLocalTzOffsetMinutes,
+  getWallClockParts,
+  resolveCompatibleDueTimestamp,
+  wallClockToEpochMs
+} from '../shared/time/index.js';
+import {
+  buildRecurrenceDueFields,
+  computeNextOccurrence,
+  parseChineseRecurrence
+} from '../shared/recurrence/index.js';
 export type { JevDecision };
 export { extractSubjectEntities, parseChineseDateTime, cleanTaskTitle };
 
@@ -100,14 +112,8 @@ export function formatDynamicDueDate(
     };
   }
 
-  // 1. Resolve concrete target timestamp
-  let dueMs: number | null = null;
-  if (typeof task.dueTimestamp === 'number' && !isNaN(task.dueTimestamp) && task.dueTimestamp > 0) {
-    dueMs = task.dueTimestamp;
-  } else if (task.dueDateIso) {
-    const t = new Date(task.dueDateIso).getTime();
-    if (!isNaN(t)) dueMs = t;
-  }
+  // 1. Resolve concrete target timestamp (with historical UTC-offset compatibility fix)
+  let dueMs: number | null = resolveCompatibleDueTimestamp(task, referenceNow.getTimezoneOffset());
 
   // 2. If dueMs still not found, check task.dueDate
   if (!dueMs && task.dueDate) {
@@ -407,7 +413,8 @@ export async function evaluateWithJev(
         llmModel: options?.llmModel || undefined,
         apiKey: effectiveApiKey || undefined,
         endpoint: targetEndpoint,
-        clientNowIso: new Date().toISOString(),
+        clientNowIso: formatIsoWithOffset(Date.now(), getLocalTzOffsetMinutes()),
+        tzOffsetMinutes: getLocalTzOffsetMinutes(),
         triggerType,
         allowFallback,
         userTags: options?.userTags,
@@ -434,7 +441,8 @@ export async function evaluateWithJev(
           rawJevAnswers: data.rawJevAnswers,
           source: data.source || 'gemini-structured',
           provider: data.provider,
-          model: data.model
+          model: data.model,
+          recurrence: data.recurrence
         };
 
         writeClientCache(cacheKey, finalDecision);
@@ -480,7 +488,11 @@ export async function evaluateWithJev(
   }
 
   // Fallback to local Cherry Engine (only if allowFallback is true)
-  const { dueDate, dueDateIso, dueTimestamp, cleanTitle } = extractDateTime(rawInput);
+  const tzOffset = getLocalTzOffsetMinutes();
+  const nowMs = Date.now();
+  const parsedRec = parseChineseRecurrence(rawInput, nowMs, tzOffset);
+  const { dueDate, dueDateIso, dueTimestamp, cleanTitle: dtCleanTitle } = extractDateTime(rawInput);
+  const cleanTitle = (parsedRec?.cleanTitle && parsedRec.cleanTitle.length >= 2) ? parsedRec.cleanTitle : dtCleanTitle;
   const { tags } = extractFlomoTags(cleanTitle);
   const text = rawInput.toLowerCase();
 
@@ -513,8 +525,27 @@ export async function evaluateWithJev(
     confidence = 0.92;
   }
 
-  const defaultDueMs = category === '即刻完成' ? new Date().setHours(18, 0, 0, 0) : undefined;
-  const defaultIso = category === '即刻完成' ? `${new Date().toISOString().slice(0, 10)}T18:00:00` : undefined;
+  let finalDueDate = dueDate;
+  let finalDueDateIso = dueDateIso;
+  let finalDueTimestamp = dueTimestamp;
+
+  if (parsedRec) {
+    const nextMs = computeNextOccurrence(parsedRec.rule, nowMs, tzOffset, { inclusive: true });
+    if (nextMs !== null) {
+      const recFields = buildRecurrenceDueFields(parsedRec.rule, nextMs, nowMs, tzOffset);
+      category = recFields.category;
+      urgencyScore = recFields.urgencyScore;
+      finalDueDate = recFields.dueDate;
+      finalDueDateIso = recFields.dueDateIso;
+      finalDueTimestamp = recFields.dueTimestamp;
+    }
+  } else if (!finalDueTimestamp && category === '即刻完成') {
+    const np = getWallClockParts(nowMs, tzOffset);
+    const defaultDueMs = wallClockToEpochMs(np.year, np.month, np.day, 18, 0, 0, tzOffset);
+    finalDueDate = '今天 18:00';
+    finalDueDateIso = formatIsoWithOffset(defaultDueMs, tzOffset);
+    finalDueTimestamp = defaultDueMs;
+  }
 
   const durationMs = Math.round(performance.now() - startTime);
   const localDecision: JevDecision = {
@@ -522,9 +553,10 @@ export async function evaluateWithJev(
     urgencyScore,
     tags,
     cleanTitle: cleanTitle || undefined,
-    dueDate: dueDate || (category === '即刻完成' ? '今天 18:00' : undefined),
-    dueDateIso: dueDateIso || defaultIso,
-    dueTimestamp: dueTimestamp || defaultDueMs,
+    dueDate: finalDueDate,
+    dueDateIso: finalDueDateIso,
+    dueTimestamp: finalDueTimestamp,
+    recurrence: parsedRec?.rule,
     confidence,
     source: 'cherry-calibrated-local'
   };
@@ -569,9 +601,10 @@ export function analyzeTasksWithJev(tasks: TaskItem[]): {
       overdueCount++;
     }
 
-    // Unified staleness heuristic: uncompleted and not updated for > 7 days
+    // Unified staleness heuristic: uncompleted and not updated for > 7 days (skip active recurring tasks)
+    const isActiveRecurring = Boolean(task.recurrence && !task.recurrence.paused);
     const idleDays = (now - (task.updatedAt || task.createdAt)) / (1000 * 60 * 60 * 24);
-    if (!task.completed && idleDays > 7) {
+    if (!task.completed && !isActiveRecurring && idleDays > 7) {
       stale = true;
       cleanupSuggested = true;
       if (task.category === '规划待办') {
@@ -821,6 +854,7 @@ export function detectDuplicateWithJev(
   }
 
   const featNew = extractTimeFeature(newInput);
+  const newRec = parseChineseRecurrence(newInput);
 
   let bestMatch: TaskItem | null = null;
   let highestSim = 0;
@@ -833,8 +867,19 @@ export function detectDuplicateWithJev(
   });
 
   for (const task of sortedTasks) {
+    if (task.isRecurrenceHistory) continue;
     const normExisting = normalizeForDuplicateCheck(task.title || task.rawInput);
     if (!normExisting || normExisting.length < 2) continue;
+
+    // If one is recurring and the other is not, or they have different recurrence schedules, treat as distinct
+    const newIsRec = Boolean(newRec);
+    const existingIsRec = Boolean(task.recurrence);
+    if (newIsRec !== existingIsRec) {
+      continue;
+    }
+    if (newRec && task.recurrence && newRec.rule.label && task.recurrence.label && newRec.rule.label !== task.recurrence.label) {
+      continue;
+    }
 
     const featExisting = extractTimeFeature(task.title || task.rawInput, task.dueDate);
 
@@ -1074,6 +1119,7 @@ export async function requestAiOrganizePlan(
     (typeof import.meta !== 'undefined' && (import.meta.env?.VITE_JEV_API_KEY as string)) ||
     '';
 
+  const tzOffset = getLocalTzOffsetMinutes();
   const payload = {
     tasks: tasks.map(t => ({
       id: t.id,
@@ -1086,7 +1132,8 @@ export async function requestAiOrganizePlan(
       dueTimestamp: t.dueTimestamp,
       createdAt: t.createdAt,
       updatedAt: t.updatedAt,
-      completed: t.completed
+      completed: t.completed,
+      recurrence: t.recurrence
     })),
     provider: options?.provider,
     geminiApiKey: options?.geminiApiKey || undefined,
@@ -1095,7 +1142,8 @@ export async function requestAiOrganizePlan(
     llmApiKey: options?.llmApiKey || undefined,
     llmModel: options?.llmModel || undefined,
     apiKey: effectiveApiKey || undefined,
-    clientNowIso: new Date().toISOString()
+    clientNowIso: formatIsoWithOffset(Date.now(), tzOffset),
+    tzOffsetMinutes: tzOffset
   };
 
   const res = await fetch('/api/jev/organize', {

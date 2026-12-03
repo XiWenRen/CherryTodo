@@ -1,4 +1,13 @@
 import { ParsedTemporalResult, parseChineseDateTime } from '../src/shared/nlp/index.js';
+import {
+  DAY_MS,
+  DEFAULT_TZ_OFFSET_MINUTES,
+  formatIsoWithOffset,
+  formatRelativeDueLabel,
+  getWallClockParts,
+  normalizeTzOffsetMinutes,
+  wallClockToEpochMs
+} from '../src/shared/time/index.js';
 
 /**
  * Converts deterministic Chinese NLP time + Jev System One time answers (time_scope, time_slot, target_hour)
@@ -17,18 +26,21 @@ export function resolveJevDateTime(
   targetHour?: string,
   rawText: string = '',
   referenceDate: Date = new Date(),
-  deterministicParsed?: ParsedTemporalResult
+  deterministicParsed?: ParsedTemporalResult,
+  tzOffsetMinutes: number = DEFAULT_TZ_OFFSET_MINUTES
 ): {
   dueDate?: string;
   dueDateIso?: string;
   dueTimestamp?: number;
   durationMinutes?: number;
 } {
-  const now = referenceDate instanceof Date && !isNaN(referenceDate.getTime())
-    ? referenceDate
-    : new Date();
+  const nowMs = referenceDate instanceof Date && !isNaN(referenceDate.getTime())
+    ? referenceDate.getTime()
+    : Date.now();
+  const tzOffset = normalizeTzOffsetMinutes(tzOffsetMinutes);
+  const nowParts = getWallClockParts(nowMs, tzOffset);
 
-  const parsed = deterministicParsed || (rawText ? parseChineseDateTime(rawText, now) : undefined);
+  const parsed = deterministicParsed || (rawText ? parseChineseDateTime(rawText, new Date(nowMs), tzOffset) : undefined);
 
   // Case 1: Explicit date AND explicit time/range -> deterministic engine is 100% authoritative
   if (parsed && parsed.hasDate && parsed.hasExplicitTime && parsed.dueTimestamp) {
@@ -52,31 +64,33 @@ export function resolveJevDateTime(
     return { dueDate: '长期规划' };
   }
 
-  const target = parsed?.hasDate && parsed.dueTimestamp
-    ? new Date(parsed.dueTimestamp)
-    : new Date(now.getTime());
+  let targetMs = parsed?.hasDate && parsed.dueTimestamp
+    ? parsed.dueTimestamp
+    : nowMs;
 
   if (!parsed?.hasDate) {
     if (timeScope === '今天') {
       // keep today
     } else if (timeScope === '明天') {
-      target.setDate(target.getDate() + 1);
+      targetMs += DAY_MS;
     } else if (timeScope === '后天') {
-      target.setDate(target.getDate() + 2);
+      targetMs += 2 * DAY_MS;
     } else if (timeScope === '本周内') {
-      const curDay = target.getDay();
-      const distToFriday = 5 - (curDay === 0 ? 7 : curDay);
-      target.setDate(target.getDate() + (distToFriday > 0 ? distToFriday : 1));
+      const curDay = nowParts.isoWeekday;
+      const distToFriday = 5 - curDay;
+      targetMs += (distToFriday > 0 ? distToFriday : 1) * DAY_MS;
     } else if (timeScope === '下周') {
-      const curDay = target.getDay();
+      const curDay = nowParts.weekday; // 0..6
       const daysUntilNextMon = ((8 - curDay) % 7) || 7;
-      target.setDate(target.getDate() + daysUntilNextMon);
+      targetMs += daysUntilNextMon * DAY_MS;
     }
   }
 
+  const targetParts = getWallClockParts(targetMs, tzOffset);
+
   // Resolve hour & minute (prefer deterministic explicit time if present, else Jev target_hour / time_slot)
-  let h = target.getHours();
-  let m = target.getMinutes();
+  let h = targetParts.hour;
+  let m = targetParts.minute;
 
   if (!parsed?.hasExplicitTime) {
     h = 18;
@@ -96,31 +110,12 @@ export function resolveJevDateTime(
     }
   }
 
-  target.setHours(h, m, 0, 0);
-
-  const pad = (n: number) => n.toString().padStart(2, '0');
-  const y = target.getFullYear();
-  const month = pad(target.getMonth() + 1);
-  const d = pad(target.getDate());
-  const hh = pad(h);
-  const mm = pad(m);
-
-  const targetDayStart = new Date(target.getFullYear(), target.getMonth(), target.getDate()).getTime();
-  const nowDayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-  const dayDiff = Math.round((targetDayStart - nowDayStart) / (24 * 3600 * 1000));
-
-  let human = '';
-  if (dayDiff === 0) human = `今天 ${hh}:${mm}`;
-  else if (dayDiff === 1) human = `明天 ${hh}:${mm}`;
-  else if (dayDiff === 2) human = `后天 ${hh}:${mm}`;
-  else if (dayDiff === -1) human = `昨天 ${hh}:${mm}`;
-  else if (dayDiff === -2) human = `前天 ${hh}:${mm}`;
-  else human = `${month}-${d} ${hh}:${mm}`;
+  const finalMs = wallClockToEpochMs(targetParts.year, targetParts.month, targetParts.day, h, m, 0, tzOffset);
 
   return {
-    dueDate: human,
-    dueDateIso: `${y}-${month}-${d}T${hh}:${mm}:00`,
-    dueTimestamp: target.getTime(),
+    dueDate: formatRelativeDueLabel(finalMs, nowMs, tzOffset),
+    dueDateIso: formatIsoWithOffset(finalMs, tzOffset),
+    dueTimestamp: finalMs,
     durationMinutes: parsed?.durationMinutes
   };
 }

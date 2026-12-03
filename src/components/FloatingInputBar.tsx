@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Mic, MicOff, ArrowUp, Sparkles, X, Clock, ListPlus, Target, Square } from 'lucide-react';
+import { Mic, MicOff, ArrowUp, Sparkles, X, Clock, ListPlus, Target, Square, Repeat } from 'lucide-react';
 import { splitTasksWithJev, evaluateWithJev, JevDecision } from '../utils/jev';
 import { encodeAudioBlobToWavBase64 } from '../utils/audioWav';
 import { TaskCategory, AiProviderType, GeminiModelId } from '../types';
@@ -665,6 +665,15 @@ export const FloatingInputBar: React.FC<FloatingInputBarProps> = ({
                     >
                       <Target className="w-3 h-3 stroke-[1.65] shrink-0" />
                       <span className="truncate">{preview.decision.cleanTitle}</span>
+                    </span>
+                  )}
+                  {preview.decision?.recurrence && (
+                    <span
+                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-[var(--accent-indigo)]/12 border-[0.5px] border-[var(--accent-indigo)]/30 text-[var(--accent-indigo)]"
+                      title={`已智能识别为循环任务，将按周期自动流转：${preview.decision.recurrence.label || '周期循环'}`}
+                    >
+                      <Repeat className="w-2.5 h-2.5 stroke-[1.85] shrink-0" />
+                      <span>{preview.decision.recurrence.label || '循环任务'}</span>
                     </span>
                   )}
                   {preview.dueDate && (

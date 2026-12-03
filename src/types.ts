@@ -31,6 +31,36 @@ export type AiProviderType = 'auto' | 'gemini' | 'openai-compatible' | 'jev';
 
 export type GeminiModelId = 'gemini-3.5-flash-lite' | 'gemini-3.5-flash';
 
+export type RecurrenceFrequency =
+  | 'daily'
+  | 'workdays'
+  | 'weekends'
+  | 'weekly'
+  | 'monthly'
+  | 'yearly';
+
+export interface RecurrenceSetPos {
+  nth: 1 | 2 | 3 | 4 | -1; // 第1-4个，或 -1=最后一个
+  weekday: number; // 1=周一 .. 7=周日
+}
+
+export interface RecurrenceRule {
+  frequency: RecurrenceFrequency;
+  interval: number; // >= 1, e.g. 2 = 隔天/每两周/每两月; 3+monthly = 每季度
+  byWeekdays?: number[]; // 1=周一 .. 7=周日
+  byMonthDay?: number; // 1..31, or -1 for last day of month
+  byMonth?: number; // 1..12 for yearly
+  bySetPos?: RecurrenceSetPos; // e.g. 每月第1个周一, 每月最后一个周五
+  timeOfDay?: string; // "HH:MM" 24-hour
+  endType?: 'never' | 'until' | 'count';
+  untilDate?: string; // "YYYY-MM-DD"
+  maxCount?: number;
+  completedCount?: number;
+  anchorMode?: 'schedule' | 'completion'; // default 'schedule'; 'completion' = 完成后间隔N天
+  label?: string;
+  paused?: boolean;
+}
+
 export interface TaskItem {
   id: string;
   title: string;
@@ -39,7 +69,7 @@ export interface TaskItem {
   urgencyScore: number; // 0.0 to 1.0 from Jev score
   tags: string[]; // flomo-style tags e.g. ["工作", "方案"]
   dueDate?: string; // Human-friendly display string
-  dueDateIso?: string; // Standard ISO string if available e.g. "2026-09-22T14:00:00"
+  dueDateIso?: string; // Standard ISO string if available e.g. "2026-09-22T14:00:00+08:00"
   dueTimestamp?: number; // Concrete epoch millisecond timestamp e.g. 1790146800000
   completed: boolean;
   completedAt?: number;
@@ -52,6 +82,11 @@ export interface TaskItem {
   isStale?: boolean; // Jev flagged as stagnant / expired
   cleanupSuggested?: boolean;
   cleanupReason?: string;
+  recurrence?: RecurrenceRule;
+  recurrenceSeriesId?: string;
+  recurrenceOccurrence?: number;
+  isRecurrenceHistory?: boolean;
+  recurrenceStatus?: 'completed' | 'missed' | 'skipped';
 }
 
 export interface JevDuplicateCheckResult {
@@ -76,6 +111,7 @@ export interface JevDecision {
   source: string;
   provider?: string;
   model?: string;
+  recurrence?: RecurrenceRule;
 }
 
 export interface JevCleanupItem {

@@ -5,10 +5,20 @@
  * Shared between Server (server.ts, API routes) and Client (src/utils/jev.ts).
  */
 
+import {
+  DAY_MS,
+  formatIsoWithOffset,
+  formatRelativeDueLabel,
+  getLocalTzOffsetMinutes,
+  getWallClockParts,
+  normalizeTzOffsetMinutes,
+  wallClockToEpochMs
+} from '../time/index.js';
+
 export interface TemporalSpan {
   start: number;
   end: number;
-  kind: 'range' | 'date' | 'day' | 'weekday' | 'time' | 'offset';
+  kind: 'range' | 'date' | 'day' | 'weekday' | 'time' | 'offset' | 'recurrence';
 }
 
 export interface ParsedTemporalResult {
@@ -85,12 +95,15 @@ function overlapsAny(spans: TemporalSpan[], start: number, end: number): boolean
  */
 export function parseChineseDateTime(
   rawText: string,
-  referenceDate: Date = new Date()
+  referenceDate: Date = new Date(),
+  tzOffsetMinutes: number = getLocalTzOffsetMinutes()
 ): ParsedTemporalResult {
   const input = rawText || '';
-  const now = referenceDate instanceof Date && !isNaN(referenceDate.getTime())
-    ? new Date(referenceDate.getTime())
-    : new Date();
+  const nowMs = referenceDate instanceof Date && !isNaN(referenceDate.getTime())
+    ? referenceDate.getTime()
+    : Date.now();
+  const tzOffset = normalizeTzOffsetMinutes(tzOffsetMinutes, getLocalTzOffsetMinutes());
+  const nowParts = getWallClockParts(nowMs, tzOffset);
   const matchedSpans: TemporalSpan[] = [];
 
   let hasDate = false;
@@ -98,9 +111,9 @@ export function parseChineseDateTime(
   let hasTimeRange = false;
   let isFuzzyLongTerm = false;
 
-  let targetYear = now.getFullYear();
-  let targetMonth = now.getMonth();
-  let targetDay = now.getDate();
+  let targetYear = nowParts.year;
+  let targetMonth = nowParts.month; // 1..12
+  let targetDay = nowParts.day; // 1..31
 
   let startHour = 18;
   let startMinute = 0;
@@ -185,7 +198,7 @@ export function parseChineseDateTime(
     if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
       hasDate = true;
       targetYear = y;
-      targetMonth = m - 1;
+      targetMonth = m;
       targetDay = d;
       matchedSpans.push({ start: fdMatch.index, end: fdMatch.index + fdMatch[0].length, kind: 'date' });
       break;
@@ -202,7 +215,7 @@ export function parseChineseDateTime(
       const d = parseInt(cdMatch[2], 10);
       if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
         hasDate = true;
-        targetMonth = m - 1;
+        targetMonth = m;
         targetDay = d;
         matchedSpans.push({ start: cdMatch.index, end: cdMatch.index + cdMatch[0].length, kind: 'date' });
         break;
@@ -220,7 +233,7 @@ export function parseChineseDateTime(
       const d = parseInt(ndMatch[2], 10);
       if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
         hasDate = true;
-        targetMonth = m - 1;
+        targetMonth = m;
         targetDay = d;
         matchedSpans.push({ start: ndMatch.index, end: ndMatch.index + ndMatch[0].length, kind: 'date' });
         break;
@@ -242,17 +255,19 @@ export function parseChineseDateTime(
     if (relDayMatch) {
       hasDate = true;
       const word = relDayMatch[1];
-      const base = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-      if (word === '大前天') base.setDate(base.getDate() - 3);
-      else if (/^(前天|前日|前晚)$/.test(word)) base.setDate(base.getDate() - 2);
-      else if (/^(昨天|昨日|昨晚|昨早)$/.test(word)) base.setDate(base.getDate() - 1);
-      else if (/^(明天|明日|明早|明晚)$/.test(word)) base.setDate(base.getDate() + 1);
-      else if (word === '后天') base.setDate(base.getDate() + 2);
-      else if (word === '大后天') base.setDate(base.getDate() + 3);
+      let dayOffset = 0;
+      if (word === '大前天') dayOffset = -3;
+      else if (/^(前天|前日|前晚)$/.test(word)) dayOffset = -2;
+      else if (/^(昨天|昨日|昨晚|昨早)$/.test(word)) dayOffset = -1;
+      else if (/^(明天|明日|明早|明晚)$/.test(word)) dayOffset = 1;
+      else if (word === '后天') dayOffset = 2;
+      else if (word === '大后天') dayOffset = 3;
 
-      targetYear = base.getFullYear();
-      targetMonth = base.getMonth();
-      targetDay = base.getDate();
+      const baseStart = wallClockToEpochMs(nowParts.year, nowParts.month, nowParts.day, 0, 0, 0, tzOffset) + dayOffset * DAY_MS;
+      const baseParts = getWallClockParts(baseStart, tzOffset);
+      targetYear = baseParts.year;
+      targetMonth = baseParts.month;
+      targetDay = baseParts.day;
 
       if (!hasExplicitTime) {
         if (/明/.test(word)) startHour = 10;
@@ -271,24 +286,25 @@ export function parseChineseDateTime(
       hasDate = true;
       const prefix = wdMatch[1];
       const targetIsoDay = weekdayMap[wdMatch[2]]; // 1..7 (Mon..Sun)
-      const curIsoDay = now.getDay() === 0 ? 7 : now.getDay();
-      const base = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      const curIsoDay = nowParts.isoWeekday;
+      let dayDelta = 0;
 
       if (/^上/.test(prefix)) {
-        const diff = curIsoDay - targetIsoDay + 7;
-        base.setDate(base.getDate() - diff);
+        dayDelta = -(curIsoDay - targetIsoDay + 7);
       } else if (/^下/.test(prefix)) {
         const daysToNextMonday = 8 - curIsoDay;
-        base.setDate(base.getDate() + daysToNextMonday + (targetIsoDay - 1));
+        dayDelta = daysToNextMonday + (targetIsoDay - 1);
       } else {
         let diff = targetIsoDay - curIsoDay;
         if (diff < 0) diff += 7;
-        base.setDate(base.getDate() + diff);
+        dayDelta = diff;
       }
 
-      targetYear = base.getFullYear();
-      targetMonth = base.getMonth();
-      targetDay = base.getDate();
+      const baseStart = wallClockToEpochMs(nowParts.year, nowParts.month, nowParts.day, 0, 0, 0, tzOffset) + dayDelta * DAY_MS;
+      const baseParts = getWallClockParts(baseStart, tzOffset);
+      targetYear = baseParts.year;
+      targetMonth = baseParts.month;
+      targetDay = baseParts.day;
       matchedSpans.push({ start: wdMatch.index, end: wdMatch.index + wdMatch[0].length, kind: 'weekday' });
     }
   }
@@ -300,20 +316,22 @@ export function parseChineseDateTime(
       hasDate = true;
       hasExplicitTime = true;
       const hrs = parseInt(hoursAfterMatch[1], 10);
-      const future = new Date(now.getTime() + hrs * 3600 * 1000);
-      targetYear = future.getFullYear();
-      targetMonth = future.getMonth();
-      targetDay = future.getDate();
-      startHour = future.getHours();
-      startMinute = future.getMinutes();
+      const futureMs = nowMs + hrs * 3600 * 1000;
+      const futureParts = getWallClockParts(futureMs, tzOffset);
+      targetYear = futureParts.year;
+      targetMonth = futureParts.month;
+      targetDay = futureParts.day;
+      startHour = futureParts.hour;
+      startMinute = futureParts.minute;
       matchedSpans.push({ start: hoursAfterMatch.index, end: hoursAfterMatch.index + hoursAfterMatch[0].length, kind: 'offset' });
     } else if (daysAfterMatch) {
       hasDate = true;
       const days = parseInt(daysAfterMatch[1], 10);
-      const base = new Date(now.getFullYear(), now.getMonth(), now.getDate() + days);
-      targetYear = base.getFullYear();
-      targetMonth = base.getMonth();
-      targetDay = base.getDate();
+      const baseStart = wallClockToEpochMs(nowParts.year, nowParts.month, nowParts.day, 0, 0, 0, tzOffset) + days * DAY_MS;
+      const baseParts = getWallClockParts(baseStart, tzOffset);
+      targetYear = baseParts.year;
+      targetMonth = baseParts.month;
+      targetDay = baseParts.day;
       matchedSpans.push({ start: daysAfterMatch.index, end: daysAfterMatch.index + daysAfterMatch[0].length, kind: 'offset' });
     } else {
       const longTermMatch = /(下个月|下半年|明年|年底)/.exec(input);
@@ -410,12 +428,12 @@ export function parseChineseDateTime(
   // If explicit time was provided without a date, assume today (or tomorrow if already passed)
   if (!hasDate && hasExplicitTime) {
     hasDate = true;
-    const candidate = new Date(targetYear, targetMonth, targetDay, startHour, startMinute, 0, 0);
-    if (candidate.getTime() < now.getTime()) {
-      candidate.setDate(candidate.getDate() + 1);
-      targetYear = candidate.getFullYear();
-      targetMonth = candidate.getMonth();
-      targetDay = candidate.getDate();
+    const candidateMs = wallClockToEpochMs(targetYear, targetMonth, targetDay, startHour, startMinute, 0, tzOffset);
+    if (candidateMs < nowMs) {
+      const nextParts = getWallClockParts(candidateMs + DAY_MS, tzOffset);
+      targetYear = nextParts.year;
+      targetMonth = nextParts.month;
+      targetDay = nextParts.day;
     }
   }
 
@@ -442,51 +460,27 @@ export function parseChineseDateTime(
     };
   }
 
-  const startDate = new Date(targetYear, targetMonth, targetDay, startHour, startMinute, 0, 0);
+  const startTimestamp = wallClockToEpochMs(targetYear, targetMonth, targetDay, startHour, startMinute, 0, tzOffset);
   let endTimestamp: number | undefined;
   if (hasTimeRange && endHour !== null && endMinute !== null) {
-    const endDate = new Date(targetYear, targetMonth, targetDay, endHour, endMinute, 0, 0);
-    if (endDate.getTime() < startDate.getTime()) {
-      endDate.setDate(endDate.getDate() + 1);
+    let endMs = wallClockToEpochMs(targetYear, targetMonth, targetDay, endHour, endMinute, 0, tzOffset);
+    if (endMs < startTimestamp) {
+      endMs += DAY_MS;
     }
-    endTimestamp = endDate.getTime();
-    durationMinutes = Math.max(15, Math.round((endTimestamp - startDate.getTime()) / 60000));
+    endTimestamp = endMs;
+    durationMinutes = Math.max(15, Math.round((endTimestamp - startTimestamp) / 60000));
   }
-
-  const pad = (n: number) => n.toString().padStart(2, '0');
-  const y = startDate.getFullYear();
-  const m = pad(startDate.getMonth() + 1);
-  const d = pad(startDate.getDate());
-  const hh = pad(startDate.getHours());
-  const mm = pad(startDate.getMinutes());
-
-  const startDayMs = new Date(y, startDate.getMonth(), startDate.getDate()).getTime();
-  const nowDayMs = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-  const dayDiff = Math.round((startDayMs - nowDayMs) / (24 * 3600 * 1000));
-
-  let dayLabel = '';
-  if (dayDiff === 0) dayLabel = '今天';
-  else if (dayDiff === 1) dayLabel = '明天';
-  else if (dayDiff === 2) dayLabel = '后天';
-  else if (dayDiff === -1) dayLabel = '昨天';
-  else if (dayDiff === -2) dayLabel = '前天';
-  else if (y === now.getFullYear()) dayLabel = `${m}-${d}`;
-  else dayLabel = `${y}-${m}-${d}`;
-
-  const timeLabel = hasTimeRange && endHour !== null && endMinute !== null
-    ? `${hh}:${mm}-${pad(endHour)}:${pad(endMinute)}`
-    : `${hh}:${mm}`;
 
   return {
     hasDate: true,
     hasExplicitTime,
     hasTimeRange,
-    startTimestamp: startDate.getTime(),
+    startTimestamp,
     endTimestamp,
     durationMinutes,
-    dueDate: `${dayLabel} ${timeLabel}`,
-    dueDateIso: `${y}-${m}-${d}T${hh}:${mm}:00`,
-    dueTimestamp: startDate.getTime(),
+    dueDate: formatRelativeDueLabel(startTimestamp, nowMs, tzOffset, endTimestamp),
+    dueDateIso: formatIsoWithOffset(startTimestamp, tzOffset),
+    dueTimestamp: startTimestamp,
     matchedSpans,
     cleanTitle
   };
@@ -514,9 +508,14 @@ export function cleanTaskTitle(
     let before = clean.slice(0, span.start);
     let after = clean.slice(span.end);
 
-    // Strip dangling temporal connectors ONLY when immediately adjacent to the stripped temporal span
+    // Strip dangling temporal connectors & trailing action verbs (e.g. "每天20点完成", "19点前完成" -> strip "完成")
+    // ONLY when immediately adjacent to the stripped span and not followed by an object (e.g. "今天完成接口文档" keeps "完成接口文档")
+    after = after.replace(
+      /^(?:之前要|之后要|前要|后要|之前|之后|左右|截至|截止|开始|前|后|的)?\s*(?:要|需要|必须|务必|记得)?\s*(?:完成|做完|搞定|结束|截止|提醒我|提醒一下|提醒|执行|处理|打卡)(?=$|[，,。！!？?；;、\s])/,
+      ''
+    );
     after = after.replace(/^(?:之前要|之后要|前要|后要|之前|之后|左右|截至|截止|开始|前|后|的)/, '');
-    before = before.replace(/(?:在|于)$/, '');
+    before = before.replace(/(?:在|于)$/, '').replace(/[，,、]+$/, '');
 
     clean = `${before} ${after}`;
   }
@@ -528,12 +527,13 @@ export function cleanTaskTitle(
     .replace(/\s{2,}/g, ' ')
     .trim();
 
-  // Iteratively strip conversational filler prefixes & boundary punctuation
+  // Iteratively strip conversational filler prefixes, dangling trailing action verbs, & boundary punctuation
   let prev = '';
   while (prev !== clean) {
     prev = clean;
     clean = clean
       .replace(/^(?:随时|记得要|记得|别忘了|别忘记|请记得|一定要|务必|必须|提醒我|提醒一下|提醒|帮我|请帮我|麻烦|请|想要|想去|打算|准备要|计划|需要|快去|帮|去)\s*/, '')
+      .replace(/[，,。：:；;\s]+(?:完成|做完|搞定|截止|提醒我|提醒)$/, '')
       .replace(/^[，,。：:；;\s\-_/、~～]+|[，,。：:；;\s\-_/、~～]+$/g, '')
       .trim();
   }
