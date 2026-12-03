@@ -11,9 +11,12 @@ import {
   Tag as TagIcon,
   Plus,
   Bookmark,
-  FileText
+  FileText,
+  Repeat
 } from 'lucide-react';
 import { TaskItem, TaskCategory, AppTheme, CalendarViewMode, ReportType, CherrySubtask } from '../types';
+import { DAY_MS, formatYmd, getLocalTzOffsetMinutes, resolveCompatibleDueTimestamp, wallClockToEpochMs } from '../shared/time/index.js';
+import { ProjectedCalendarTask, projectRecurrenceOccurrencesInRange } from '../shared/recurrence/index.js';
 import { CherryIcon } from './CherryIcon';
 import { BACKDROP_VARIANTS, SHEET_VARIANTS, SPRING_SNAPPY } from '../design/motion';
 
@@ -21,6 +24,28 @@ interface CalendarReportsViewProps {
   tasks: TaskItem[];
   theme: AppTheme;
   onSelectCategory?: (category: TaskCategory) => void;
+  onUpdateTask?: (updated: TaskItem) => void;
+}
+
+type CalendarItemState = 'completed' | 'missed' | 'skipped' | 'projected' | 'pending';
+
+function getCalendarItemState(
+  task: ProjectedCalendarTask,
+  dateStr: string,
+  todayStr: string
+): CalendarItemState {
+  if (task.completed) return 'completed';
+  if (task.recurrenceStatus === 'skipped') return 'skipped';
+  if (task.recurrenceStatus === 'missed') return 'missed';
+  if (task.isProjectedRecurrence) return 'projected';
+  if (dateStr < todayStr) return 'missed';
+  return 'pending';
+}
+
+function parseYmdStartMs(ymd: string, tzOffset: number): number {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd);
+  if (!m) return Date.now();
+  return wallClockToEpochMs(parseInt(m[1], 10), parseInt(m[2], 10), parseInt(m[3], 10), 0, 0, 0, tzOffset);
 }
 
 interface TagPreset {
@@ -40,18 +65,15 @@ function toDateStr(date: Date): string {
 }
 
 function getTaskDate(task: TaskItem): string {
-  if (task.dueDateIso) {
-    const d = new Date(task.dueDateIso);
-    if (!isNaN(d.getTime())) return toDateStr(d);
-  }
-  if (task.dueTimestamp) {
-    const d = new Date(task.dueTimestamp);
-    if (!isNaN(d.getTime())) return toDateStr(d);
+  const tzOffset = getLocalTzOffsetMinutes();
+  const resolvedMs = resolveCompatibleDueTimestamp(task, tzOffset);
+  if (resolvedMs !== null) {
+    return formatYmd(resolvedMs, tzOffset);
   }
   if (task.completed && task.completedAt) {
-    return toDateStr(new Date(task.completedAt));
+    return formatYmd(task.completedAt, tzOffset);
   }
-  return toDateStr(new Date(task.createdAt));
+  return formatYmd(task.createdAt, tzOffset);
 }
 
 function getMondayOfCurrentWeek(date: Date = new Date()): Date {
@@ -67,7 +89,8 @@ const MONTH_NAMES = ['1月', '2月', '3月', '4月', '5月', '6月', '7月', '8�
 export const CalendarReportsView: React.FC<CalendarReportsViewProps> = ({
   tasks,
   theme: _theme,
-  onSelectCategory: _onSelectCategory
+  onSelectCategory: _onSelectCategory,
+  onUpdateTask
 }) => {
   // Main Sub-Tab: 'calendar' | 'heatmap' (Reports moved to modal inside calendar view)
   const [activeTab, setActiveTab] = useState<'calendar' | 'heatmap'>('calendar');
@@ -192,16 +215,20 @@ export const CalendarReportsView: React.FC<CalendarReportsViewProps> = ({
     });
   }, [tasks, selectedTags, includeUntagged]);
 
-  // Master Universal Filtered Task Dataset (Tag + Status) across ALL 3 tabs
-  const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'completed'>('all');
+  // Master Universal Filtered Task Dataset (Tag + Status) across ALL tabs
+  const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'missed' | 'completed'>('all');
 
   const universalFilteredTasks = useMemo(() => {
     return tagFilteredTasks.filter(task => {
-      if (statusFilter === 'pending' && task.completed) return false;
-      if (statusFilter === 'completed' && !task.completed) return false;
+      if (statusFilter === 'pending') return !task.completed && !task.isRecurrenceHistory;
+      if (statusFilter === 'missed') {
+        const dStr = getTaskDate(task);
+        return !task.completed && (task.recurrenceStatus === 'missed' || task.recurrenceStatus === 'skipped' || dStr < todayStr);
+      }
+      if (statusFilter === 'completed') return task.completed;
       return true;
     });
-  }, [tagFilteredTasks, statusFilter]);
+  }, [tagFilteredTasks, statusFilter, todayStr]);
 
   // Comprehensive Cherry Clock analytics across universalFilteredTasks
   const allCherryStats = useMemo(() => {
@@ -235,26 +262,8 @@ export const CalendarReportsView: React.FC<CalendarReportsViewProps> = ({
   // ----------------------------------------------------------------------
   const [currentDate, setCurrentDate] = useState<Date>(() => new Date());
   const [calendarMode, setCalendarMode] = useState<CalendarViewMode>('month');
-  const [selectedTask, setSelectedTask] = useState<TaskItem | null>(null);
-  const [dayTasksModal, setDayTasksModal] = useState<{ date: string; tasks: TaskItem[] } | null>(null);
-
-  const calendarTasks = universalFilteredTasks;
-
-  const tasksByDate = useMemo(() => {
-    const map: Record<string, TaskItem[]> = {};
-    calendarTasks.forEach(task => {
-      const dateKey = getTaskDate(task);
-      if (!map[dateKey]) map[dateKey] = [];
-      map[dateKey].push(task);
-    });
-    Object.keys(map).forEach(key => {
-      map[key].sort((a, b) => {
-        if (a.completed !== b.completed) return a.completed ? 1 : -1;
-        return (b.urgencyScore || 0) - (a.urgencyScore || 0);
-      });
-    });
-    return map;
-  }, [calendarTasks]);
+  const [selectedTask, setSelectedTask] = useState<ProjectedCalendarTask | null>(null);
+  const [dayTasksModal, setDayTasksModal] = useState<{ date: string; tasks: ProjectedCalendarTask[] } | null>(null);
 
   const monthMatrix = useMemo(() => {
     const year = currentDate.getFullYear();
@@ -311,6 +320,56 @@ export const CalendarReportsView: React.FC<CalendarReportsViewProps> = ({
     }
     return days;
   }, [currentDate, todayStr]);
+
+  const tasksByDate = useMemo(() => {
+    const map: Record<string, ProjectedCalendarTask[]> = {};
+    const tzOffset = getLocalTzOffsetMinutes();
+
+    universalFilteredTasks.forEach(task => {
+      const dateKey = getTaskDate(task);
+      if (!map[dateKey]) map[dateKey] = [];
+      map[dateKey].push(task);
+    });
+
+    // Project future recurring schedules across the visible calendar range
+    if (statusFilter === 'all' || statusFilter === 'pending') {
+      let rangeStartMs = parseYmdStartMs(todayStr, tzOffset);
+      let rangeEndMs = rangeStartMs + 30 * DAY_MS - 1;
+
+      if (calendarMode === 'month' && monthMatrix.length > 0) {
+        rangeStartMs = parseYmdStartMs(monthMatrix[0].dateStr, tzOffset);
+        rangeEndMs = parseYmdStartMs(monthMatrix[monthMatrix.length - 1].dateStr, tzOffset) + DAY_MS - 1;
+      } else if (calendarMode === 'week' && weekDays.length > 0) {
+        rangeStartMs = parseYmdStartMs(weekDays[0].dateStr, tzOffset);
+        rangeEndMs = parseYmdStartMs(weekDays[weekDays.length - 1].dateStr, tzOffset) + DAY_MS - 1;
+      }
+
+      const projected = projectRecurrenceOccurrencesInRange(tagFilteredTasks, rangeStartMs, rangeEndMs, tzOffset);
+      for (const proj of projected) {
+        const dateKey = getTaskDate(proj);
+        if (!map[dateKey]) map[dateKey] = [];
+        map[dateKey].push(proj);
+      }
+    }
+
+    const stateOrder: Record<CalendarItemState, number> = {
+      pending: 0,
+      projected: 1,
+      missed: 2,
+      skipped: 3,
+      completed: 4
+    };
+
+    Object.keys(map).forEach(key => {
+      map[key].sort((a, b) => {
+        const sa = stateOrder[getCalendarItemState(a, key, todayStr)];
+        const sb = stateOrder[getCalendarItemState(b, key, todayStr)];
+        if (sa !== sb) return sa - sb;
+        return (b.urgencyScore || 0) - (a.urgencyScore || 0);
+      });
+    });
+    return map;
+  }, [universalFilteredTasks, tagFilteredTasks, statusFilter, calendarMode, monthMatrix, weekDays, todayStr]);
 
   const handlePrev = () => {
     const next = new Date(currentDate);
@@ -624,7 +683,7 @@ export const CalendarReportsView: React.FC<CalendarReportsViewProps> = ({
 
         {/* Universal Status Filter (shared across Calendar, Heatmap, Reports) */}
         <div className="flex items-center gap-0.5 bg-[var(--chip-bg)] p-[3px] rounded-[10px] border-[0.5px] border-[var(--border-hairline)]">
-          {(['all', 'pending', 'completed'] as const).map((st) => (
+          {(['all', 'pending', 'missed', 'completed'] as const).map((st) => (
             <button
               key={st}
               type="button"
@@ -635,7 +694,7 @@ export const CalendarReportsView: React.FC<CalendarReportsViewProps> = ({
                   : 'text-[var(--text-faint)] hover:text-[var(--text-sub)]'
               }`}
             >
-              {st === 'all' ? '全部' : st === 'pending' ? '待办' : '完成'}
+              {st === 'all' ? '全部' : st === 'pending' ? '待办' : st === 'missed' ? '未办' : '已办'}
             </button>
           ))}
         </div>
@@ -789,7 +848,7 @@ export const CalendarReportsView: React.FC<CalendarReportsViewProps> = ({
           <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent-indigo)]" />
           <span>{activeTab === 'calendar' ? '日历视图' : '活跃热度'}</span>
           <span className="text-[9px] text-[var(--text-faint)]">
-            ({statusFilter === 'all' ? '全部' : statusFilter === 'pending' ? '待办' : '完成'} · {universalFilteredTasks.length}项)
+            ({statusFilter === 'all' ? '全部' : statusFilter === 'pending' ? '待办' : statusFilter === 'missed' ? '未办' : '已办'} · {universalFilteredTasks.length}项)
           </span>
         </div>
       </div>
@@ -863,6 +922,26 @@ export const CalendarReportsView: React.FC<CalendarReportsViewProps> = ({
             </div>
           </div>
 
+          {/* 3-State Legend (Pure Border & Fill Swatches, no prefix icons) */}
+          <div className="flex items-center justify-end gap-3 px-1 text-[10px] text-[var(--text-faint)] select-none">
+            <span className="inline-flex items-center gap-1">
+              <span className="w-3 h-2 rounded-[3px] bg-[var(--accent-emerald)]/15 border border-[var(--accent-emerald)]/35" />
+              <span>已办</span>
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="w-3 h-2 rounded-[3px] bg-[var(--accent-cherry-subtle)] border border-[var(--accent-cherry)]/35" />
+              <span>未办</span>
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="w-3 h-2 rounded-[3px] bg-[var(--accent-indigo)]/12 border border-[var(--accent-indigo)]/30" />
+              <span>待办</span>
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="w-3 h-2 rounded-[3px] bg-[var(--accent-sky)]/[0.08] border border-dashed border-[var(--accent-sky)]/55" />
+              <span>循环计划</span>
+            </span>
+          </div>
+
           {/* Month Matrix */}
           {calendarMode === 'month' && (
             <div className="rounded-[14px] border-[0.5px] border-[var(--border-hairline)] overflow-hidden bg-[var(--bg-card)] shadow-[var(--shadow-card)]">
@@ -880,8 +959,15 @@ export const CalendarReportsView: React.FC<CalendarReportsViewProps> = ({
                   const topTasks = dayTasks.slice(0, 2);
                   const moreCount = dayTasks.length - 2;
                   const hasCherry = Boolean(allCherryStats.cherryByDate[day.dateStr]);
-                  const hasCompleted = dayTasks.some(t => t.completed);
-                  const hasPending = dayTasks.some(t => !t.completed);
+                  const hasCompleted = dayTasks.some(t => getCalendarItemState(t, day.dateStr, todayStr) === 'completed');
+                  const hasMissed = dayTasks.some(t => {
+                    const st = getCalendarItemState(t, day.dateStr, todayStr);
+                    return st === 'missed' || st === 'skipped';
+                  });
+                  const hasPending = dayTasks.some(t => {
+                    const st = getCalendarItemState(t, day.dateStr, todayStr);
+                    return st === 'pending' || st === 'projected';
+                  });
 
                   return (
                     <div
@@ -913,39 +999,44 @@ export const CalendarReportsView: React.FC<CalendarReportsViewProps> = ({
                             />
                           )}
                           {hasCompleted && (
-                            <span className="w-1 h-1 rounded-full bg-[var(--accent-emerald)]" />
+                            <span className="w-1 h-1 rounded-full bg-[var(--accent-emerald)]" title="有已办事项" />
+                          )}
+                          {hasMissed && (
+                            <span className="w-1 h-1 rounded-full bg-[var(--accent-cherry)]" title="有未办/跳过事项" />
                           )}
                           {hasPending && (
-                            <span className="w-1 h-1 rounded-full bg-[var(--accent-indigo)]" />
+                            <span className="w-1 h-1 rounded-full bg-[var(--accent-indigo)]" title="有待办/循环计划" />
                           )}
                         </div>
                       </div>
 
                       {/* Task Pills */}
                       <div className="space-y-0.5 overflow-hidden flex-1 mt-0.5">
-                        {topTasks.map(t => (
-                          <button
-                            key={t.id}
-                            type="button"
-                            onClick={() => setSelectedTask(t)}
-                            className={`w-full text-left h-[18px] px-1 rounded-[5px] flex items-center gap-1 text-[10px] truncate border-[0.5px] cursor-pointer transition-colors ${
-                              t.completed
-                                ? 'line-through opacity-50 bg-[var(--chip-bg)] border-transparent text-[var(--text-faint)]'
-                                : 'bg-[var(--chip-bg)] border-[var(--border-hairline)] text-[var(--text-main)] hover:bg-[var(--chip-hover)]'
-                            }`}
-                          >
-                            <span
-                              className="w-1 h-1 rounded-full shrink-0"
-                              style={{
-                                backgroundColor: t.completed ? 'var(--accent-emerald)' : 'var(--accent-indigo)',
-                              }}
-                            />
-                            {t.cherrySubtasks && t.cherrySubtasks.length > 0 && (
-                              <CherryIcon size={10} className="text-[var(--accent-cherry)] shrink-0" />
-                            )}
-                            <span className="truncate whitespace-nowrap">{t.title}</span>
-                          </button>
-                        ))}
+                        {topTasks.map(t => {
+                          const itemState = getCalendarItemState(t, day.dateStr, todayStr);
+                          const pillCls =
+                            itemState === 'completed'
+                              ? 'line-through opacity-60 bg-[var(--accent-emerald)]/12 border-[var(--accent-emerald)]/30 text-[var(--text-faint)]'
+                              : itemState === 'missed' || itemState === 'skipped'
+                                ? 'bg-[var(--accent-cherry-subtle)]/80 border-[var(--accent-cherry)]/35 text-[var(--accent-cherry)]'
+                                : itemState === 'projected'
+                                  ? 'border-dashed border-[var(--accent-sky)]/55 bg-[var(--accent-sky)]/[0.08] text-[var(--text-main)] hover:bg-[var(--accent-sky)]/14'
+                                  : 'bg-[var(--accent-indigo)]/10 border-[var(--accent-indigo)]/30 text-[var(--text-main)] hover:bg-[var(--accent-indigo)]/16';
+
+                          return (
+                            <button
+                              key={t.id}
+                              type="button"
+                              onClick={() => setSelectedTask(t)}
+                              className={`w-full text-left h-[18px] px-1.5 rounded-[5px] flex items-center gap-1 text-[10px] truncate border-[0.5px] cursor-pointer transition-colors ${pillCls}`}
+                            >
+                              {t.cherrySubtasks && t.cherrySubtasks.length > 0 && (
+                                <CherryIcon size={10} className="text-[var(--accent-cherry)] shrink-0" />
+                              )}
+                              <span className="truncate whitespace-nowrap">{t.title}</span>
+                            </button>
+                          );
+                        })}
 
                         {moreCount > 0 && (
                           <button
@@ -996,28 +1087,41 @@ export const CalendarReportsView: React.FC<CalendarReportsViewProps> = ({
                         )}
                       </div>
                       <div className="p-1 space-y-1 overflow-y-auto flex-1">
-                        {dayTasks.map(t => (
-                          <div
-                            key={t.id}
-                            onClick={() => setSelectedTask(t)}
-                            className="p-1 rounded-md bg-[var(--chip-bg)] border-[0.5px] border-[var(--border-hairline)] text-[10px] truncate cursor-pointer hover:bg-[var(--chip-hover)]"
-                          >
-                            <div className="flex items-center gap-1">
-                              <span
-                                className="w-1 h-1 rounded-full shrink-0"
-                                style={{
-                                  backgroundColor: t.completed ? 'var(--accent-emerald)' : 'var(--accent-indigo)',
-                                }}
-                              />
-                              {t.cherrySubtasks && t.cherrySubtasks.length > 0 && (
-                                <CherryIcon size={10} className="text-[var(--accent-cherry)] shrink-0" />
-                              )}
-                              <span className={`truncate ${t.completed ? 'line-through text-[var(--text-faint)]' : 'text-[var(--text-main)]'}`}>
-                                {t.title}
-                              </span>
+                        {dayTasks.map(t => {
+                          const itemState = getCalendarItemState(t, col.dateStr, todayStr);
+                          const cardCls =
+                            itemState === 'completed'
+                              ? 'bg-[var(--accent-emerald)]/12 border-[var(--accent-emerald)]/30'
+                              : itemState === 'missed' || itemState === 'skipped'
+                                ? 'bg-[var(--accent-cherry-subtle)]/80 border-[var(--accent-cherry)]/35'
+                                : itemState === 'projected'
+                                  ? 'border-dashed border-[var(--accent-sky)]/55 bg-[var(--accent-sky)]/[0.08]'
+                                  : 'bg-[var(--accent-indigo)]/10 border-[var(--accent-indigo)]/30 hover:bg-[var(--accent-indigo)]/16';
+                          return (
+                            <div
+                              key={t.id}
+                              onClick={() => setSelectedTask(t)}
+                              className={`p-1 rounded-md border-[0.5px] text-[10px] truncate cursor-pointer transition-colors ${cardCls}`}
+                            >
+                              <div className="flex items-center gap-1">
+                                {t.cherrySubtasks && t.cherrySubtasks.length > 0 && (
+                                  <CherryIcon size={10} className="text-[var(--accent-cherry)] shrink-0" />
+                                )}
+                                <span
+                                  className={`truncate ${
+                                    itemState === 'completed'
+                                      ? 'line-through text-[var(--text-faint)]'
+                                      : itemState === 'missed' || itemState === 'skipped'
+                                        ? 'text-[var(--accent-cherry)]'
+                                        : 'text-[var(--text-main)]'
+                                  }`}
+                                >
+                                  {t.title}
+                                </span>
+                              </div>
                             </div>
-                          </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     </div>
                   );
@@ -1040,25 +1144,59 @@ export const CalendarReportsView: React.FC<CalendarReportsViewProps> = ({
                         {dStr} ({dayTasks.length})
                       </div>
                       <div className="space-y-1">
-                        {dayTasks.map(t => (
-                          <div
-                            key={t.id}
-                            onClick={() => setSelectedTask(t)}
-                            className="p-1.5 rounded-lg bg-[var(--chip-bg)] border-[0.5px] border-[var(--border-hairline)] text-xs flex items-center justify-between gap-2 cursor-pointer hover:bg-[var(--chip-hover)]"
-                          >
-                            <div className="flex items-center gap-1.5 min-w-0">
-                              <span
-                                className="w-1.5 h-1.5 rounded-full shrink-0"
-                                style={{
-                                  backgroundColor: t.completed ? 'var(--accent-emerald)' : 'var(--accent-indigo)',
-                                }}
-                              />
-                              <span className={`truncate ${t.completed ? 'line-through text-[var(--text-faint)]' : 'text-[var(--text-main)]'}`}>
-                                {t.title}
+                        {dayTasks.map(t => {
+                          const itemState = getCalendarItemState(t, dStr, todayStr);
+                          const stateLabel =
+                            itemState === 'completed'
+                              ? '已办'
+                              : itemState === 'missed'
+                                ? '未办'
+                                : itemState === 'skipped'
+                                  ? '已跳过'
+                                  : itemState === 'projected'
+                                    ? '循环计划'
+                                    : '待办';
+                          const badgeCls =
+                            itemState === 'completed'
+                              ? 'bg-[var(--accent-emerald)]/15 text-[var(--accent-emerald)]'
+                              : itemState === 'missed' || itemState === 'skipped'
+                                ? 'bg-[var(--accent-cherry-subtle)] text-[var(--accent-cherry)]'
+                                : itemState === 'projected'
+                                  ? 'bg-[var(--accent-sky)]/12 text-[var(--accent-sky)]'
+                                  : 'bg-[var(--accent-indigo)]/12 text-[var(--accent-indigo)]';
+                          const agendaCls =
+                            itemState === 'completed'
+                              ? 'bg-[var(--accent-emerald)]/12 border-[var(--accent-emerald)]/30'
+                              : itemState === 'missed' || itemState === 'skipped'
+                                ? 'bg-[var(--accent-cherry-subtle)]/80 border-[var(--accent-cherry)]/35'
+                                : itemState === 'projected'
+                                  ? 'border-dashed border-[var(--accent-sky)]/55 bg-[var(--accent-sky)]/[0.08] hover:bg-[var(--accent-sky)]/14'
+                                  : 'bg-[var(--accent-indigo)]/10 border-[var(--accent-indigo)]/30 hover:bg-[var(--accent-indigo)]/16';
+                          return (
+                            <div
+                              key={t.id}
+                              onClick={() => setSelectedTask(t)}
+                              className={`p-1.5 rounded-lg border-[0.5px] text-xs flex items-center justify-between gap-2 cursor-pointer transition-colors ${agendaCls}`}
+                            >
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <span
+                                  className={`truncate ${
+                                    itemState === 'completed'
+                                      ? 'line-through text-[var(--text-faint)]'
+                                      : itemState === 'missed' || itemState === 'skipped'
+                                        ? 'text-[var(--accent-cherry)]'
+                                        : 'text-[var(--text-main)]'
+                                  }`}
+                                >
+                                  {t.title}
+                                </span>
+                              </div>
+                              <span className={`px-1.5 py-0.5 rounded text-[10px] font-medium shrink-0 ${badgeCls}`}>
+                                {stateLabel}
                               </span>
                             </div>
-                          </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     </div>
                   );
@@ -1528,11 +1666,44 @@ export const CalendarReportsView: React.FC<CalendarReportsViewProps> = ({
                 </div>
                 <div className="flex justify-between">
                   <span>状态:</span>
-                  <span className={selectedTask.completed ? 'text-[var(--accent-emerald)]' : 'text-[var(--accent-indigo)]'}>
-                    {selectedTask.completed ? '已完成' : '待办'}
-                  </span>
+                  {(() => {
+                    const st = getCalendarItemState(selectedTask, getTaskDate(selectedTask), todayStr);
+                    const label = st === 'completed' ? '已办' : st === 'missed' ? '未办' : st === 'skipped' ? '已跳过' : st === 'projected' ? '循环计划 · 尚未到期' : '待办';
+                    const cls = st === 'completed' ? 'text-[var(--accent-emerald)]' : st === 'missed' || st === 'skipped' ? 'text-[var(--accent-cherry)]' : st === 'projected' ? 'text-[var(--accent-sky)]' : 'text-[var(--accent-indigo)]';
+                    return <span className={`font-medium ${cls}`}>{label}</span>;
+                  })()}
                 </div>
+                {selectedTask.recurrence?.label && (
+                  <div className="flex justify-between">
+                    <span>循环周期:</span>
+                    <span className="text-[var(--accent-indigo)] font-medium inline-flex items-center gap-1">
+                      <Repeat className="w-3 h-3" />
+                      <span>{selectedTask.recurrence.label}</span>
+                    </span>
+                  </div>
+                )}
               </div>
+
+              {onUpdateTask && !selectedTask.completed && !selectedTask.isProjectedRecurrence && (selectedTask.recurrenceStatus === 'missed' || selectedTask.recurrenceStatus === 'skipped' || getTaskDate(selectedTask) < todayStr) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const updated: TaskItem = {
+                      ...selectedTask,
+                      completed: true,
+                      completedAt: Date.now(),
+                      recurrenceStatus: 'completed',
+                      updatedAt: Date.now()
+                    };
+                    onUpdateTask(updated);
+                    setSelectedTask(null);
+                  }}
+                  className="w-full py-1.5 rounded-[10px] bg-[var(--accent-emerald)]/15 hover:bg-[var(--accent-emerald)]/25 border-[0.5px] border-[var(--accent-emerald)]/35 text-[var(--accent-emerald)] text-xs font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <Check className="w-3.5 h-3.5" />
+                  <span>补签为已办</span>
+                </button>
+              )}
 
               {selectedTask.tags.length > 0 && (
                 <div className="flex flex-wrap gap-1.5">
@@ -1612,20 +1783,39 @@ export const CalendarReportsView: React.FC<CalendarReportsViewProps> = ({
                 </button>
               </div>
               <div className="max-h-48 overflow-y-auto space-y-1">
-                {dayTasksModal.tasks.map(t => (
-                  <div
-                    key={t.id}
-                    onClick={() => {
-                      setDayTasksModal(null);
-                      setSelectedTask(t);
-                    }}
-                    className="p-2 rounded-lg bg-[var(--chip-bg)] border-[0.5px] border-[var(--border-hairline)] text-xs flex items-center justify-between cursor-pointer hover:bg-[var(--chip-hover)]"
-                  >
-                    <span className={`truncate ${t.completed ? 'line-through text-[var(--text-faint)]' : 'text-[var(--text-main)]'}`}>
-                      {t.title}
-                    </span>
-                  </div>
-                ))}
+                {dayTasksModal.tasks.map(t => {
+                  const st = getCalendarItemState(t, dayTasksModal.date, todayStr);
+                  const stateLabel = st === 'completed' ? '已办' : st === 'missed' ? '未办' : st === 'skipped' ? '已跳过' : st === 'projected' ? '循环计划' : '待办';
+                  const badgeCls =
+                    st === 'completed'
+                      ? 'bg-[var(--accent-emerald)]/15 text-[var(--accent-emerald)]'
+                      : st === 'missed' || st === 'skipped'
+                        ? 'bg-[var(--accent-cherry-subtle)] text-[var(--accent-cherry)]'
+                        : st === 'projected'
+                          ? 'bg-[var(--accent-sky)]/12 text-[var(--accent-sky)]'
+                          : 'bg-[var(--accent-indigo)]/12 text-[var(--accent-indigo)]';
+                  return (
+                    <div
+                      key={t.id}
+                      onClick={() => {
+                        setDayTasksModal(null);
+                        setSelectedTask(t);
+                      }}
+                      className={`p-2 rounded-lg border-[0.5px] text-xs flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                        st === 'projected'
+                          ? 'border-dashed border-[var(--accent-sky)]/45 bg-[var(--accent-sky)]/[0.05] hover:bg-[var(--accent-sky)]/10'
+                          : 'bg-[var(--chip-bg)] border-[var(--border-hairline)] hover:bg-[var(--chip-hover)]'
+                      }`}
+                    >
+                      <span className={`truncate ${st === 'completed' ? 'line-through text-[var(--text-faint)]' : st === 'missed' || st === 'skipped' ? 'text-[var(--accent-cherry)]' : 'text-[var(--text-main)]'}`}>
+                        {t.title}
+                      </span>
+                      <span className={`px-1.5 py-0.5 rounded text-[10px] font-medium shrink-0 ${badgeCls}`}>
+                        {stateLabel}
+                      </span>
+                    </div>
+                  );
+                })}
               </div>
             </motion.div>
           </motion.div>

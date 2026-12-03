@@ -8,10 +8,20 @@ import {
   Trash2,
   Check,
   Plus,
-  MessageSquare
+  MessageSquare,
+  Repeat,
+  Pause,
+  Play,
+  SkipForward
 } from 'lucide-react';
-import { TaskItem as ITaskItem, TaskCategory } from '../types';
+import { TaskItem as ITaskItem, TaskCategory, RecurrenceRule, RecurrenceFrequency } from '../types';
 import { formatDynamicDueDate, extractDateTime } from '../utils/jev';
+import { getLocalTzOffsetMinutes, getWallClockParts, pad2 } from '../shared/time/index.js';
+import {
+  buildRecurrenceDueFields,
+  computeNextOccurrence,
+  formatRecurrenceLabel
+} from '../shared/recurrence/index.js';
 import { CherryIcon } from './CherryIcon';
 import { SPRING_FLUID, SPRING_GENTLE } from '../design/motion';
 
@@ -33,6 +43,7 @@ interface TaskItemProps {
   onDelete: (id: string) => void;
   onMoveToPlanning?: (id: string) => void;
   onDefer?: (id: string) => void;
+  onSkipRecurring?: (id: string) => void;
   onStartGesture?: (task: ITaskItem, point: { x: number; y: number }, cardRect: CardRect) => void;
   onStartCherryClock?: (task: ITaskItem) => void;
 }
@@ -100,6 +111,7 @@ export const TaskItem: React.FC<TaskItemProps> = ({
   onDelete,
   onMoveToPlanning,
   onDefer,
+  onSkipRecurring,
   onStartGesture,
   onStartCherryClock
 }) => {
@@ -107,6 +119,7 @@ export const TaskItem: React.FC<TaskItemProps> = ({
   const [editTitle, setEditTitle] = useState(task.title);
   const [editDueDate, setEditDueDate] = useState(task.dueDate || '');
   const [editCategory, setEditCategory] = useState<TaskCategory>(task.category);
+  const [editRecurrence, setEditRecurrence] = useState<RecurrenceRule | undefined>(task.recurrence);
   const [editNotes, setEditNotes] = useState<string[]>(task.notes || []);
   const [newNoteInput, setNewNoteInput] = useState('');
   const [showNewNoteInput, setShowNewNoteInput] = useState(false);
@@ -156,8 +169,9 @@ export const TaskItem: React.FC<TaskItemProps> = ({
   useEffect(() => {
     setEditTitle(task.title);
     const dynamic = formatDynamicDueDate(task);
-    setEditDueDate(dynamic.hasDueDate ? (task.dueDate || dynamic.displayDate) : '');
+    setEditDueDate(dynamic.hasDueDate ? (dynamic.displayDate || task.dueDate || '') : '');
     setEditCategory(task.category);
+    setEditRecurrence(task.recurrence ? { ...task.recurrence } : undefined);
     setEditNotes(task.notes ? [...task.notes] : []);
     setNewNoteInput('');
     setShowNewNoteInput(false);
@@ -219,6 +233,28 @@ export const TaskItem: React.FC<TaskItemProps> = ({
       }
     }
 
+    let finalCategory = editCategory;
+    let finalRecurrence = editRecurrence ? { ...editRecurrence } : undefined;
+    if (finalRecurrence) {
+      const tzOffset = getLocalTzOffsetMinutes();
+      const nowMs = Date.now();
+      if (nextDueTimestamp) {
+        const dp = getWallClockParts(nextDueTimestamp, tzOffset);
+        finalRecurrence.timeOfDay = `${pad2(dp.hour)}:${pad2(dp.minute)}`;
+      }
+      finalRecurrence.label = formatRecurrenceLabel(finalRecurrence);
+      if (!nextDueTimestamp) {
+        const nextMs = computeNextOccurrence(finalRecurrence, nowMs, tzOffset, { inclusive: true });
+        if (nextMs !== null) {
+          const rf = buildRecurrenceDueFields(finalRecurrence, nextMs, nowMs, tzOffset);
+          nextDueDate = rf.dueDate;
+          nextDueDateIso = rf.dueDateIso;
+          nextDueTimestamp = rf.dueTimestamp;
+          finalCategory = rf.category;
+        }
+      }
+    }
+
     // Merge any pending unsubmitted newNoteInput
     const pending = newNoteInput.trim();
     const mergedNotes = pending ? [...editNotes, pending] : editNotes;
@@ -230,7 +266,10 @@ export const TaskItem: React.FC<TaskItemProps> = ({
       dueDate: nextDueDate,
       dueDateIso: nextDueDateIso,
       dueTimestamp: nextDueTimestamp,
-      category: editCategory,
+      category: finalCategory,
+      recurrence: finalRecurrence,
+      recurrenceSeriesId: finalRecurrence ? (task.recurrenceSeriesId || `series_${task.id}`) : undefined,
+      recurrenceOccurrence: finalRecurrence ? (task.recurrenceOccurrence || 1) : undefined,
       notes: finalNotes.length > 0 ? finalNotes : undefined,
       updatedAt: Date.now()
     });
@@ -583,6 +622,26 @@ export const TaskItem: React.FC<TaskItemProps> = ({
                   </button>
                 )}
 
+                {/* Recurring Task Badge */}
+                {task.recurrence && !task.isRecurrenceHistory && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (!isBatchMode) setIsEditing(true);
+                    }}
+                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-medium transition-colors cursor-pointer ${
+                      task.recurrence.paused
+                        ? 'bg-[var(--chip-bg)] text-[var(--text-faint)] border-[0.5px] border-[var(--border-hairline)]'
+                        : 'bg-[var(--accent-indigo)]/10 text-[var(--accent-indigo)] border-[0.5px] border-[var(--accent-indigo)]/25 hover:bg-[var(--accent-indigo)]/15'
+                    }`}
+                    title={`循环任务${task.recurrenceOccurrence ? ` · 第${task.recurrenceOccurrence}期` : ''}${task.recurrence.paused ? ' (已暂停)' : ' · 完成后将自动流转至下一期'} · 点击编辑周期`}
+                  >
+                    <Repeat className="w-2.5 h-2.5 stroke-[1.85]" />
+                    <span>{task.recurrence.paused ? '已暂停' : (task.recurrence.label || formatRecurrenceLabel(task.recurrence))}</span>
+                  </button>
+                )}
+
                 {/* Tags: clean typographic tags without bulky frames */}
                 {task.tags.map(tag => (
                   <span
@@ -853,6 +912,180 @@ export const TaskItem: React.FC<TaskItemProps> = ({
                 >
                   清空
                 </button>
+              )}
+            </div>
+
+            {/* 循环周期设置 */}
+            <div className="pt-1.5 border-t-[0.5px] border-[var(--border-hairline)] space-y-2 text-[11px] select-none">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className="inline-flex items-center gap-1 text-[var(--text-faint)]">
+                  <Repeat className="w-3 h-3 stroke-[1.65]" />
+                  <span>循环周期:</span>
+                </span>
+                {(
+                  [
+                    { key: 'none', label: '不循环' },
+                    { key: 'daily', label: '每天' },
+                    { key: 'workdays', label: '工作日' },
+                    { key: 'weekly', label: '每周' },
+                    { key: 'monthly', label: '每月' },
+                    { key: 'yearly', label: '每年' }
+                  ] as Array<{ key: 'none' | RecurrenceFrequency; label: string }>
+                ).map(opt => {
+                  const isActive = opt.key === 'none'
+                    ? !editRecurrence
+                    : editRecurrence?.frequency === opt.key;
+                  return (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      onClick={() => {
+                        if (opt.key === 'none') {
+                          setEditRecurrence(undefined);
+                          return;
+                        }
+                        const nowParts = getWallClockParts(Date.now(), getLocalTzOffsetMinutes());
+                        const nextRule: RecurrenceRule = {
+                          frequency: opt.key,
+                          interval: editRecurrence?.frequency === opt.key ? (editRecurrence.interval || 1) : 1,
+                          byWeekdays: opt.key === 'weekly' ? (editRecurrence?.byWeekdays?.length ? editRecurrence.byWeekdays : [nowParts.isoWeekday]) : undefined,
+                          byMonthDay: opt.key === 'monthly' || opt.key === 'yearly' ? (editRecurrence?.byMonthDay ?? nowParts.day) : undefined,
+                          byMonth: opt.key === 'yearly' ? (editRecurrence?.byMonth ?? nowParts.month) : undefined,
+                          timeOfDay: editRecurrence?.timeOfDay,
+                          anchorMode: editRecurrence?.anchorMode || 'schedule',
+                          endType: editRecurrence?.endType || 'never',
+                          paused: editRecurrence?.paused
+                        };
+                        nextRule.label = formatRecurrenceLabel(nextRule);
+                        setEditRecurrence(nextRule);
+                      }}
+                      className={`px-2 py-0.5 rounded-full transition-colors cursor-pointer ${
+                        isActive
+                          ? 'bg-[var(--accent-indigo)]/15 text-[var(--accent-indigo)] border-[0.5px] border-[var(--accent-indigo)]/35 font-medium'
+                          : 'bg-[var(--chip-bg)] hover:bg-[var(--chip-hover)] text-[var(--text-sub)]'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {editRecurrence && (
+                <div className="flex items-center gap-2 flex-wrap pl-1 text-[11px] text-[var(--text-sub)]">
+                  {editRecurrence.frequency !== 'workdays' && editRecurrence.frequency !== 'weekends' && (
+                    <label className="inline-flex items-center gap-1">
+                      <span>每</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={365}
+                        value={editRecurrence.interval || 1}
+                        onChange={(e) => {
+                          const v = Math.max(1, Math.min(365, parseInt(e.target.value || '1', 10) || 1));
+                          setEditRecurrence(prev => prev ? { ...prev, interval: v } : prev);
+                        }}
+                        className="w-10 text-center bg-[var(--bg-input)] border-[0.5px] border-[var(--border-hairline)] rounded-md py-0.5 text-[var(--text-main)] outline-none tabular-nums"
+                      />
+                      <span>
+                        {editRecurrence.frequency === 'daily' ? '天' : editRecurrence.frequency === 'weekly' ? '周' : editRecurrence.frequency === 'monthly' ? '月' : '年'}
+                      </span>
+                    </label>
+                  )}
+
+                  {editRecurrence.frequency === 'weekly' && (
+                    <div className="inline-flex items-center gap-1">
+                      {[1, 2, 3, 4, 5, 6, 7].map(wd => {
+                        const labels = ['', '一', '二', '三', '四', '五', '六', '日'];
+                        const selected = (editRecurrence.byWeekdays || []).includes(wd);
+                        return (
+                          <button
+                            key={wd}
+                            type="button"
+                            onClick={() => {
+                              const cur = editRecurrence.byWeekdays || [];
+                              const next = selected ? cur.filter(d => d !== wd) : [...cur, wd].sort((a, b) => a - b);
+                              if (next.length > 0) {
+                                setEditRecurrence(prev => prev ? { ...prev, byWeekdays: next } : prev);
+                              }
+                            }}
+                            className={`w-5 h-5 rounded-full text-[10px] flex items-center justify-center transition-colors cursor-pointer ${
+                              selected
+                                ? 'bg-[var(--accent-indigo)] text-white font-medium'
+                                : 'bg-[var(--chip-bg)] text-[var(--text-sub)] hover:bg-[var(--chip-hover)]'
+                            }`}
+                          >
+                            {labels[wd]}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {editRecurrence.frequency === 'monthly' && !editRecurrence.bySetPos && (
+                    <div className="inline-flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const isLast = editRecurrence.byMonthDay === -1;
+                          const nowDay = getWallClockParts(Date.now(), getLocalTzOffsetMinutes()).day;
+                          setEditRecurrence(prev => prev ? { ...prev, byMonthDay: isLast ? nowDay : -1 } : prev);
+                        }}
+                        className={`px-2 py-0.5 rounded-full transition-colors cursor-pointer ${
+                          editRecurrence.byMonthDay === -1
+                            ? 'bg-[var(--accent-indigo)]/15 text-[var(--accent-indigo)] font-medium'
+                            : 'bg-[var(--chip-bg)] text-[var(--text-sub)]'
+                        }`}
+                      >
+                        月末最后一天
+                      </button>
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditRecurrence(prev => prev ? {
+                        ...prev,
+                        anchorMode: prev.anchorMode === 'completion' ? 'schedule' : 'completion'
+                      } : prev);
+                    }}
+                    className={`px-2 py-0.5 rounded-full transition-colors cursor-pointer ${
+                      editRecurrence.anchorMode === 'completion'
+                        ? 'bg-[var(--accent-amber)]/15 text-[var(--accent-amber)] font-medium'
+                        : 'bg-[var(--chip-bg)] text-[var(--text-sub)]'
+                    }`}
+                    title="切换固定日程周期 vs 完成后顺延间隔"
+                  >
+                    {editRecurrence.anchorMode === 'completion' ? '完成后间隔' : '固定日程'}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditRecurrence(prev => prev ? { ...prev, paused: !prev.paused } : prev);
+                    }}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--chip-bg)] hover:bg-[var(--chip-hover)] text-[var(--text-sub)] cursor-pointer"
+                  >
+                    {editRecurrence.paused ? <Play className="w-2.5 h-2.5" /> : <Pause className="w-2.5 h-2.5" />}
+                    <span>{editRecurrence.paused ? '恢复' : '暂停'}</span>
+                  </button>
+
+                  {task.recurrence && !task.recurrence.paused && !task.isRecurrenceHistory && onSkipRecurring && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onSkipRecurring(task.id);
+                        setIsEditing(false);
+                      }}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--accent-cherry-subtle)] hover:opacity-90 text-[var(--accent-cherry)] cursor-pointer"
+                      title="跳过本次循环并自动推进至下一期"
+                    >
+                      <SkipForward className="w-2.5 h-2.5" />
+                      <span>跳过本次</span>
+                    </button>
+                  )}
+                </div>
               )}
             </div>
 

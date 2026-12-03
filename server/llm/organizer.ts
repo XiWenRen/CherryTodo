@@ -1,5 +1,16 @@
 import { ScheduledTaskSummary } from '../jevScheduleHelper.js';
 import {
+  DAY_MS as SHARED_DAY_MS,
+  DEFAULT_TZ_OFFSET_MINUTES,
+  formatYmd as formatYmdTz,
+  getWallClockParts,
+  isSameCalendarDayTz,
+  normalizeTzOffsetMinutes,
+  pad2,
+  resolveCompatibleDueTimestamp,
+  wallClockToEpochMs
+} from '../../src/shared/time/index.js';
+import {
   buildGeminiThinkingConfig,
   getGeminiClient,
   normalizeGeminiModel,
@@ -94,29 +105,21 @@ const ORGANIZE_PLAN_JSON_SCHEMA = {
   required: ['adviceSummary', 'actions', 'duplicatePairs']
 };
 
-function pad2(n: number): string {
-  return String(n).padStart(2, '0');
+function formatYmd(d: Date, tzOffset: number): string {
+  return formatYmdTz(d.getTime(), tzOffset);
 }
 
-function formatYmd(d: Date): string {
-  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+function addDaysYmd(base: Date, days: number, tzOffset: number): string {
+  return formatYmdTz(base.getTime() + days * SHARED_DAY_MS, tzOffset);
 }
 
-function addDaysYmd(base: Date, days: number): string {
-  const d = new Date(base.getFullYear(), base.getMonth(), base.getDate() + days);
-  return formatYmd(d);
+function formatDateTimeHeader(d: Date, tzOffset: number): string {
+  const p = getWallClockParts(d.getTime(), tzOffset);
+  return `${p.year}-${pad2(p.month)}-${pad2(p.day)} ${pad2(p.hour)}:${pad2(p.minute)} (${WEEKDAYS_ZH[p.weekday]})`;
 }
 
-function formatDateTimeHeader(d: Date): string {
-  return `${formatYmd(d)} ${pad2(d.getHours())}:${pad2(d.getMinutes())} (${WEEKDAYS_ZH[d.getDay()]})`;
-}
-
-function isSameCalendarDay(a: Date, b: Date): boolean {
-  return (
-    a.getFullYear() === b.getFullYear() &&
-    a.getMonth() === b.getMonth() &&
-    a.getDate() === b.getDate()
-  );
+function isSameCalendarDay(a: Date, b: Date, tzOffset: number): boolean {
+  return isSameCalendarDayTz(a.getTime(), b.getTime(), tzOffset);
 }
 
 function toEpochMs(val?: number | string): number {
@@ -128,18 +131,20 @@ function toEpochMs(val?: number | string): number {
   return 0;
 }
 
-function resolveTaskDueTimestamp(task: OrganizeTaskInput): number | undefined {
-  if (typeof task.dueTimestamp === 'number' && Number.isFinite(task.dueTimestamp) && task.dueTimestamp > 0) {
-    return task.dueTimestamp;
-  }
-  if (task.dueDateIso) {
-    const parsed = Date.parse(task.dueDateIso);
-    if (!Number.isNaN(parsed)) return parsed;
-  }
-  return undefined;
+function resolveTaskDueTimestamp(task: OrganizeTaskInput, tzOffset: number): number | undefined {
+  const resolved = resolveCompatibleDueTimestamp(
+    {
+      dueDate: task.dueDate,
+      dueDateIso: task.dueDateIso,
+      dueTimestamp: task.dueTimestamp,
+      createdAt: toEpochMs(task.createdAt)
+    },
+    tzOffset
+  );
+  return resolved === null ? undefined : resolved;
 }
 
-function parseFutureOrTodayYmd(dateStr: string | undefined, now: Date): string | null {
+function parseFutureOrTodayYmd(dateStr: string | undefined, now: Date, tzOffset: number): string | null {
   if (!dateStr || typeof dateStr !== 'string') return null;
   const match = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(dateStr.trim());
   if (!match) return null;
@@ -148,8 +153,9 @@ function parseFutureOrTodayYmd(dateStr: string | undefined, now: Date): string |
   const d = parseInt(match[3], 10);
   if (m < 1 || m > 12 || d < 1 || d > 31) return null;
 
-  const targetDayStart = new Date(y, m - 1, d, 0, 0, 0, 0).getTime();
-  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0).getTime();
+  const targetDayStart = wallClockToEpochMs(y, m, d, 0, 0, 0, tzOffset);
+  const np = getWallClockParts(now.getTime(), tzOffset);
+  const todayStart = wallClockToEpochMs(np.year, np.month, np.day, 0, 0, 0, tzOffset);
   if (targetDayStart < todayStart) return null;
 
   return `${y}-${pad2(m)}-${pad2(d)}`;
@@ -158,13 +164,14 @@ function parseFutureOrTodayYmd(dateStr: string | undefined, now: Date): string |
 function selectTasksForOrganize(
   incomplete: OrganizeTaskInput[],
   now: Date,
+  tzOffset: number,
   limit = MAX_TASKS_FOR_LLM
 ): OrganizeTaskInput[] {
   if (incomplete.length <= limit) return incomplete;
 
   const nowMs = now.getTime();
   const scored = incomplete.map(task => {
-    const dueTs = resolveTaskDueTimestamp(task);
+    const dueTs = resolveTaskDueTimestamp(task, tzOffset);
     const lastActive = Math.max(toEpochMs(task.updatedAt), toEpochMs(task.createdAt));
 
     let priority = 0;
@@ -190,13 +197,14 @@ function selectTasksForOrganize(
 
 function buildInitialScheduledSlots(
   incomplete: OrganizeTaskInput[],
-  now: Date
+  now: Date,
+  tzOffset: number
 ): ScheduledTaskSummary[] {
   const nowMs = now.getTime();
   const slots: ScheduledTaskSummary[] = [];
 
   for (const task of incomplete) {
-    const dueTs = resolveTaskDueTimestamp(task);
+    const dueTs = resolveTaskDueTimestamp(task, tzOffset);
     if (dueTs === undefined) continue;
     // Only count upcoming/future tasks as occupied slots; overdue tasks are in the past
     if (dueTs >= nowMs) {
@@ -213,21 +221,21 @@ function buildInitialScheduledSlots(
   return slots;
 }
 
-function buildOrganizePrompt(tasks: OrganizeTaskInput[], now: Date): string {
+function buildOrganizePrompt(tasks: OrganizeTaskInput[], now: Date, tzOffset: number): string {
   const nowMs = now.getTime();
-  const todayStr = formatYmd(now);
-  const tomorrowStr = addDaysYmd(now, 1);
+  const todayStr = formatYmd(now, tzOffset);
+  const tomorrowStr = addDaysYmd(now, 1, tzOffset);
 
   const lines = tasks.map(t => {
-    const dueTs = resolveTaskDueTimestamp(t);
+    const dueTs = resolveTaskDueTimestamp(t, tzOffset);
     let dueInfo = '无截止时间';
     if (dueTs !== undefined) {
-      const dueDateObj = new Date(dueTs);
-      const dueLabel = `${formatYmd(dueDateObj)} ${pad2(dueDateObj.getHours())}:${pad2(dueDateObj.getMinutes())}`;
+      const dueParts = getWallClockParts(dueTs, tzOffset);
+      const dueLabel = `${dueParts.year}-${pad2(dueParts.month)}-${pad2(dueParts.day)} ${pad2(dueParts.hour)}:${pad2(dueParts.minute)}`;
       if (dueTs < nowMs) {
         const overdueDays = Math.max(1, Math.floor((nowMs - dueTs) / DAY_MS));
         dueInfo = `已逾期${overdueDays}天(${dueLabel})`;
-      } else if (isSameCalendarDay(dueDateObj, now)) {
+      } else if (isSameCalendarDay(new Date(dueTs), now, tzOffset)) {
         dueInfo = `今日(${dueLabel})`;
       } else {
         const aheadDays = Math.max(1, Math.ceil((dueTs - nowMs) / DAY_MS));
@@ -240,11 +248,12 @@ function buildOrganizePrompt(tasks: OrganizeTaskInput[], now: Date): string {
     const lastActive = Math.max(toEpochMs(t.updatedAt), toEpochMs(t.createdAt));
     const ageDays = lastActive > 0 ? Math.max(0, Math.floor((nowMs - lastActive) / DAY_MS)) : 0;
     const tagsPart = Array.isArray(t.tags) && t.tags.length > 0 ? ` #${t.tags.slice(0, 2).join('#')}` : '';
+    const recPart = t.recurrence ? ' [循环任务]' : '';
 
-    return `[${t.id}] ${t.title} | 分类:${t.category} | 期限:${dueInfo} | 停滞:${ageDays}天${tagsPart}`;
+    return `[${t.id}] ${t.title} | 分类:${t.category} | 期限:${dueInfo} | 停滞:${ageDays}天${recPart}${tagsPart}`;
   });
 
-  return `当前时间:${formatDateTimeHeader(now)} (今日=${todayStr}, 明日=${tomorrowStr})
+  return `当前时间:${formatDateTimeHeader(now, tzOffset)} (今日=${todayStr}, 明日=${tomorrowStr})
 你是智能待办整理助手，请一次性审查以下全部未完成任务并输出 JSON 整理方案：
 
 整理规则:
@@ -263,15 +272,20 @@ function buildOrganizePrompt(tasks: OrganizeTaskInput[], now: Date): string {
 ${lines.join('\n')}`;
 }
 
-function inferCategoryFromDate(targetYmd: string, now: Date): '即刻完成' | '近期完成' | '规划待办' {
+function inferCategoryFromDate(targetYmd: string, now: Date, tzOffset: number): '即刻完成' | '近期完成' | '规划待办' {
   const match = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(targetYmd);
   if (!match) return '近期完成';
-  const targetStart = new Date(
+  const targetStart = wallClockToEpochMs(
     parseInt(match[1], 10),
-    parseInt(match[2], 10) - 1,
-    parseInt(match[3], 10)
-  ).getTime();
-  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    parseInt(match[2], 10),
+    parseInt(match[3], 10),
+    0,
+    0,
+    0,
+    tzOffset
+  );
+  const np = getWallClockParts(now.getTime(), tzOffset);
+  const todayStart = wallClockToEpochMs(np.year, np.month, np.day, 0, 0, 0, tzOffset);
   const diffDays = Math.round((targetStart - todayStart) / DAY_MS);
   if (diffDays <= 0) return '即刻完成';
   if (diffDays <= 7) return '近期完成';
@@ -282,13 +296,14 @@ function postProcessModelPlan(
   raw: any,
   taskMap: Map<string, OrganizeTaskInput>,
   scheduledSlots: ScheduledTaskSummary[],
-  now: Date
+  now: Date,
+  tzOffset: number
 ): {
   adviceSummary: string;
   actions: OrganizeActionItem[];
   duplicatePairs: OrganizeDuplicatePair[];
 } {
-  const todayYmd = formatYmd(now);
+  const todayYmd = formatYmd(now, tzOffset);
   const actions: OrganizeActionItem[] = [];
   const seenTaskIds = new Set<string>();
   let rescheduleIndex = 0;
@@ -322,7 +337,7 @@ function postProcessModelPlan(
         date: todayYmd,
         preferredPeriod: rawPeriod || 'end_of_day'
       };
-      const solved = solveTemporalAndSchedule(intent, '即刻完成', urgencyLevel, now, scheduledSlots, task.title);
+      const solved = solveTemporalAndSchedule(intent, '即刻完成', urgencyLevel, now, scheduledSlots, task.title, tzOffset);
 
       if (solved.dueTimestamp) {
         scheduledSlots.push({
@@ -350,7 +365,7 @@ function postProcessModelPlan(
 
     if (action === 'reschedule') {
       const fallbackDayOffset = Math.min(3, Math.floor(rescheduleIndex / 3) + 1);
-      const validYmd = parseFutureOrTodayYmd(item?.targetDate, now) || addDaysYmd(now, fallbackDayOffset);
+      const validYmd = parseFutureOrTodayYmd(item?.targetDate, now, tzOffset) || addDaysYmd(now, fallbackDayOffset, tzOffset);
       const staggerPeriods: Array<'morning' | 'afternoon' | 'evening'> = ['morning', 'afternoon', 'evening'];
       const chosenPeriod = rawPeriod && rawPeriod !== 'any'
         ? rawPeriod
@@ -359,14 +374,14 @@ function postProcessModelPlan(
 
       const requestedCat = VALID_CATEGORIES.includes(item?.newCategory)
         ? (item.newCategory as '即刻完成' | '近期完成' | '规划待办')
-        : inferCategoryFromDate(validYmd, now);
+        : inferCategoryFromDate(validYmd, now, tzOffset);
 
       const intent: StructuredTemporalIntent = {
         mode: 'exact_date_only',
         date: validYmd,
         preferredPeriod: chosenPeriod
       };
-      const solved = solveTemporalAndSchedule(intent, requestedCat, urgencyLevel, now, scheduledSlots, task.title);
+      const solved = solveTemporalAndSchedule(intent, requestedCat, urgencyLevel, now, scheduledSlots, task.title, tzOffset);
 
       if (solved.dueTimestamp) {
         scheduledSlots.push({
@@ -480,20 +495,44 @@ function normalizeTitleForDedup(title: string): string {
 function buildLocalFallbackOrganizePlan(
   incomplete: OrganizeTaskInput[],
   now: Date,
-  startMs: number
+  startMs: number,
+  tzOffset: number
 ): OrganizePlanResponse {
   const nowMs = now.getTime();
-  const todayYmd = formatYmd(now);
-  const scheduledSlots = buildInitialScheduledSlots(incomplete, now);
+  const todayYmd = formatYmd(now, tzOffset);
+  const scheduledSlots = buildInitialScheduledSlots(incomplete, now, tzOffset);
   const actions: OrganizeActionItem[] = [];
   let rescheduleCount = 0;
 
   const staggerPeriods: Array<'morning' | 'afternoon' | 'evening'> = ['morning', 'afternoon', 'evening'];
 
   for (const task of incomplete) {
-    const dueTs = resolveTaskDueTimestamp(task);
+    const dueTs = resolveTaskDueTimestamp(task, tzOffset);
     const lastActive = Math.max(toEpochMs(task.updatedAt), toEpochMs(task.createdAt));
     const stagnantDays = lastActive > 0 ? Math.floor((nowMs - lastActive) / DAY_MS) : 0;
+
+    // Skip cleanup/stagnation suggestions for active recurring tasks
+    if (task.recurrence && !task.recurrence.paused) {
+      if (dueTs !== undefined && isSameCalendarDay(new Date(dueTs), now, tzOffset) && task.category !== '即刻完成') {
+        const solved = solveTemporalAndSchedule(
+          { mode: 'exact_date_only', date: todayYmd, preferredPeriod: 'end_of_day' },
+          '即刻完成',
+          4,
+          now,
+          scheduledSlots,
+          task.title,
+          tzOffset
+        );
+        actions.push({
+          taskId: task.id,
+          action: 'promote_today',
+          newCategory: '即刻完成',
+          newUrgencyScore: solved.urgencyScore,
+          reason: '循环任务已进入今日执行窗口，自动流转至即刻完成'
+        });
+      }
+      continue;
+    }
 
     // 1. Overdue tasks
     if (dueTs !== undefined && dueTs < nowMs) {
@@ -506,18 +545,19 @@ function buildLocalFallbackOrganizePlan(
         });
       } else {
         const dayOffset = Math.min(3, Math.floor(rescheduleCount / 3) + 1);
-        const targetYmd = addDaysYmd(now, dayOffset);
+        const targetYmd = addDaysYmd(now, dayOffset, tzOffset);
         const preferredPeriod = staggerPeriods[rescheduleCount % staggerPeriods.length];
         rescheduleCount += 1;
 
-        const newCategory = inferCategoryFromDate(targetYmd, now);
+        const newCategory = inferCategoryFromDate(targetYmd, now, tzOffset);
         const solved = solveTemporalAndSchedule(
           { mode: 'exact_date_only', date: targetYmd, preferredPeriod },
           newCategory,
           3,
           now,
           scheduledSlots,
-          task.title
+          task.title,
+          tzOffset
         );
 
         if (solved.dueTimestamp) {
@@ -546,14 +586,15 @@ function buildLocalFallbackOrganizePlan(
     }
 
     // 2. Due today but still sitting in 近期完成 / 规划待办
-    if (dueTs !== undefined && isSameCalendarDay(new Date(dueTs), now) && task.category !== '即刻完成') {
+    if (dueTs !== undefined && isSameCalendarDay(new Date(dueTs), now, tzOffset) && task.category !== '即刻完成') {
       const solved = solveTemporalAndSchedule(
         { mode: 'exact_date_only', date: todayYmd, preferredPeriod: 'end_of_day' },
         '即刻完成',
         4,
         now,
         scheduledSlots,
-        task.title
+        task.title,
+        tzOffset
       );
       if (solved.dueTimestamp) {
         scheduledSlots.push({
@@ -666,16 +707,17 @@ export async function generateAiOrganizePlan(
     };
   }
 
-  const candidates = selectTasksForOrganize(incomplete, now, MAX_TASKS_FOR_LLM);
+  const tzOffset = normalizeTzOffsetMinutes(opts.tzOffsetMinutes, DEFAULT_TZ_OFFSET_MINUTES);
+  const candidates = selectTasksForOrganize(incomplete, now, tzOffset, MAX_TASKS_FOR_LLM);
   const taskMap = new Map<string, OrganizeTaskInput>();
   for (const t of candidates) {
     taskMap.set(t.id, t);
   }
-  const scheduledSlots = buildInitialScheduledSlots(incomplete, now);
+  const scheduledSlots = buildInitialScheduledSlots(incomplete, now, tzOffset);
   const effectiveProvider = resolveEffectiveProvider(opts);
 
   if (effectiveProvider === 'gemini' || effectiveProvider === 'openai-compatible') {
-    const prompt = buildOrganizePrompt(candidates, now);
+    const prompt = buildOrganizePrompt(candidates, now, tzOffset);
 
     try {
       if (effectiveProvider === 'gemini') {
@@ -698,7 +740,7 @@ export async function generateAiOrganizePlan(
         });
 
         const parsed = parseJsonFromModelText(resp.text || '');
-        const plan = postProcessModelPlan(parsed, taskMap, scheduledSlots, now);
+        const plan = postProcessModelPlan(parsed, taskMap, scheduledSlots, now, tzOffset);
 
         return {
           ...plan,
@@ -765,7 +807,7 @@ export async function generateAiOrganizePlan(
       const data: any = await response.json();
       const content = data?.choices?.[0]?.message?.content || '';
       const parsed = parseJsonFromModelText(content);
-      const plan = postProcessModelPlan(parsed, taskMap, scheduledSlots, now);
+      const plan = postProcessModelPlan(parsed, taskMap, scheduledSlots, now, tzOffset);
 
       return {
         ...plan,
@@ -779,5 +821,5 @@ export async function generateAiOrganizePlan(
     }
   }
 
-  return buildLocalFallbackOrganizePlan(candidates, now, start);
+  return buildLocalFallbackOrganizePlan(candidates, now, start, tzOffset);
 }

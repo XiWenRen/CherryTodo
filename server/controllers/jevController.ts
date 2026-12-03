@@ -1,6 +1,14 @@
 import { writeJevLogEntry, readJevLogFile, clearJevLogFile, parseJevLogFile } from "../jevFileLogger.js";
 import { resolveJevDateTime } from "../jevTimeHelper.js";
 import { parseChineseDateTime, cleanTaskTitle, extractSubjectEntities, extractDomainKeywords } from "../../src/shared/nlp/index.js";
+import { DEFAULT_TZ_OFFSET_MINUTES, normalizeTzOffsetMinutes } from "../../src/shared/time/index.js";
+import {
+  buildRecurrenceDueFields,
+  computeNextOccurrence,
+  formatRecurrenceLabel,
+  parseChineseRecurrence
+} from "../../src/shared/recurrence/index.js";
+import type { RecurrenceRule } from "../../src/types.js";
 import {
   buildDynamicTagCriteria,
   buildScheduleContextAndHourCriteria,
@@ -22,7 +30,69 @@ import {
   getCachedEvaluation,
   setCachedEvaluation
 } from "../llm/cache.js";
-import { AiProviderType, OrganizeTaskInput } from "../llm/types.js";
+import { AiProviderType, OrganizeTaskInput, StructuredRecurrenceIntent } from "../llm/types.js";
+
+function mergeRecurrenceAndSchedule(
+  rawText: string,
+  llmRecurrence: StructuredRecurrenceIntent | undefined,
+  referenceDate: Date,
+  tzOffset: number
+): {
+  rule: RecurrenceRule;
+  cleanTitle?: string;
+  dueDate?: string;
+  dueDateIso?: string;
+  dueTimestamp?: number;
+  category?: string;
+  urgencyScore?: number;
+} | null {
+  const nowMs = referenceDate.getTime();
+  const det = parseChineseRecurrence(rawText, nowMs, tzOffset);
+  if (!det && (!llmRecurrence || !llmRecurrence.isRecurring || !llmRecurrence.frequency)) {
+    return null;
+  }
+
+  let rule: RecurrenceRule;
+  if (det) {
+    rule = { ...det.rule };
+    if (!rule.timeOfDay && llmRecurrence?.timeOfDay) {
+      rule.timeOfDay = llmRecurrence.timeOfDay;
+    }
+  } else {
+    const lr = llmRecurrence!;
+    rule = {
+      frequency: lr.frequency!,
+      interval: lr.interval && lr.interval >= 1 ? lr.interval : 1,
+      byWeekdays: lr.byWeekdays,
+      byMonthDay: lr.byMonthDay,
+      byMonth: lr.byMonth,
+      bySetPos: lr.bySetPos,
+      timeOfDay: lr.timeOfDay,
+      anchorMode: lr.anchorMode || 'schedule',
+      endType: lr.endType || 'never',
+      untilDate: lr.untilDate,
+      maxCount: lr.maxCount,
+      completedCount: 0
+    };
+  }
+  rule.label = formatRecurrenceLabel(rule);
+
+  const nextMs = computeNextOccurrence(rule, nowMs, tzOffset, { inclusive: true });
+  if (nextMs === null) {
+    return { rule, cleanTitle: det?.cleanTitle };
+  }
+
+  const dueFields = buildRecurrenceDueFields(rule, nextMs, nowMs, tzOffset);
+  return {
+    rule,
+    cleanTitle: det?.cleanTitle,
+    dueDate: dueFields.dueDate,
+    dueDateIso: dueFields.dueDateIso,
+    dueTimestamp: dueFields.dueTimestamp,
+    category: dueFields.category,
+    urgencyScore: dueFields.urgencyScore
+  };
+}
 
 /**
  * Lightweight deterministic tag helper used only for offline/non-LLM fallback.
@@ -82,6 +152,7 @@ export async function handleJevEvaluate(req: any, res: any) {
       llmApiKey,
       llmModel,
       clientNowIso,
+      tzOffsetMinutes,
       triggerType,
       allowFallback,
       userTags,
@@ -95,6 +166,7 @@ export async function handleJevEvaluate(req: any, res: any) {
 
     const parsedRef = clientNowIso ? new Date(clientNowIso) : new Date();
     const referenceDate = !isNaN(parsedRef.getTime()) ? parsedRef : new Date();
+    const tzOffset = normalizeTzOffsetMinutes(tzOffsetMinutes, DEFAULT_TZ_OFFSET_MINUTES);
 
     const userId = extractUserIdFromReq(req) || "default";
     const userLedger = getPersonalTagLedger(userId);
@@ -131,7 +203,8 @@ export async function handleJevEvaluate(req: any, res: any) {
       model: activeModelLabel,
       text,
       minuteBucket,
-      scheduleHash
+      scheduleHash,
+      tzOffsetMinutes: tzOffset
     });
 
     if (!isTest) {
@@ -168,7 +241,8 @@ export async function handleJevEvaluate(req: any, res: any) {
             apiKey: activeGeminiKey,
             model: geminiModel,
             referenceDate,
-            userTags
+            userTags,
+            tzOffsetMinutes: tzOffset
           });
         } else {
           // OpenAI-compatible provider (SSRF guard if client supplied custom URL)
@@ -200,19 +274,22 @@ export async function handleJevEvaluate(req: any, res: any) {
             apiKey: activeLlmKey,
             model: llmModel,
             referenceDate,
-            userTags
+            userTags,
+            tzOffsetMinutes: tzOffset
           });
         }
 
         const { extraction, provider: usedProvider, model: usedModel, durationMs } = callResult;
 
+        const recMerged = mergeRecurrenceAndSchedule(text, extraction.recurrence, referenceDate, tzOffset);
         const solved = solveTemporalAndSchedule(
           extraction.temporal,
           extraction.category,
           extraction.urgencyLevel,
           referenceDate,
           existingSchedule,
-          text
+          text,
+          tzOffset
         );
 
         for (const tag of extraction.tags) {
@@ -226,16 +303,17 @@ export async function handleJevEvaluate(req: any, res: any) {
           : "openai-compatible-structured";
 
         const responseBody = {
-          cleanTitle: extraction.cleanTitle,
-          category: extraction.category,
-          urgencyScore: solved.urgencyScore,
+          cleanTitle: (recMerged?.cleanTitle && recMerged.cleanTitle.length >= 2) ? recMerged.cleanTitle : extraction.cleanTitle,
+          category: recMerged?.category || extraction.category,
+          urgencyScore: recMerged?.urgencyScore ?? solved.urgencyScore,
           tags: extraction.tags,
-          dueDate: solved.dueDate,
-          dueDateIso: solved.dueDateIso,
-          dueTimestamp: solved.dueTimestamp,
+          dueDate: recMerged?.dueDate ?? solved.dueDate,
+          dueDateIso: recMerged?.dueDateIso ?? solved.dueDateIso,
+          dueTimestamp: recMerged?.dueTimestamp ?? solved.dueTimestamp,
           durationMinutes: solved.durationMinutes,
+          recurrence: recMerged?.rule,
           needsCleanup: Boolean(extraction.needsCleanup),
-          freeWindowSummary: solved.freeWindowSummary,
+          freeWindowSummary: recMerged ? undefined : solved.freeWindowSummary,
           confidence: 0.96,
           source: sourceLabel,
           provider: usedProvider,
@@ -312,15 +390,18 @@ export async function handleJevEvaluate(req: any, res: any) {
       : (isWhitelisted ? (process.env.JEV_API_KEY || process.env.VERCEL_AI_GATEWAY_KEY) : undefined);
     const maskedJevKey = maskSecret(activeJevKey);
 
-    const parsedTemporal = parseChineseDateTime(text, referenceDate);
-    const deterministicTitle = cleanTaskTitle(text, parsedTemporal.matchedSpans);
-    const needsTimeRecommendation = !(parsedTemporal.hasDate && parsedTemporal.hasExplicitTime);
+    const parsedTemporal = parseChineseDateTime(text, referenceDate, tzOffset);
+    const recDeterministic = mergeRecurrenceAndSchedule(text, undefined, referenceDate, tzOffset);
+    const deterministicTitle = (recDeterministic?.cleanTitle && recDeterministic.cleanTitle.length >= 2)
+      ? recDeterministic.cleanTitle
+      : cleanTaskTitle(text, parsedTemporal.matchedSpans);
+    const needsTimeRecommendation = !recDeterministic && !(parsedTemporal.hasDate && parsedTemporal.hasExplicitTime);
 
     if (effectiveProvider === "jev" && activeJevKey) {
       try {
         const matterTagCriteria = buildDynamicTagCriteria(userTags, text, userLedger);
         const { enrichedState, targetHourCriteria, freeWindowSummary } =
-          buildScheduleContextAndHourCriteria(existingSchedule, text, referenceDate);
+          buildScheduleContextAndHourCriteria(existingSchedule, text, referenceDate, tzOffset);
 
         const questions: Record<string, any> = {
           category: {
@@ -459,7 +540,8 @@ export async function handleJevEvaluate(req: any, res: any) {
             answers.target_hour?.choice || answers.target_hour?.value,
             text,
             referenceDate,
-            parsedTemporal
+            parsedTemporal,
+            tzOffset
           );
 
           const cleanupProb = answers.needs_cleanup?.probability ?? 0;
@@ -467,13 +549,14 @@ export async function handleJevEvaluate(req: any, res: any) {
 
           const responseBody = {
             cleanTitle: deterministicTitle,
-            category,
-            urgencyScore,
+            category: recDeterministic?.category || category,
+            urgencyScore: recDeterministic?.urgencyScore ?? urgencyScore,
             tags: jevTags,
-            dueDate,
-            dueDateIso,
-            dueTimestamp,
+            dueDate: recDeterministic?.dueDate ?? dueDate,
+            dueDateIso: recDeterministic?.dueDateIso ?? dueDateIso,
+            dueTimestamp: recDeterministic?.dueTimestamp ?? dueTimestamp,
             durationMinutes,
+            recurrence: recDeterministic?.rule,
             needsCleanup: cleanupProb > 0.6,
             freeWindowSummary: needsTimeRecommendation ? freeWindowSummary : undefined,
             confidence,
@@ -583,7 +666,12 @@ export async function handleJevEvaluate(req: any, res: any) {
       }
     }
     const totalElapsed = Date.now() - requestStart;
-    const localTime = resolveJevDateTime(undefined, undefined, undefined, text, referenceDate, parsedTemporal);
+    const localTime = resolveJevDateTime(undefined, undefined, undefined, text, referenceDate, parsedTemporal, tzOffset);
+    const finalCategory = recDeterministic?.category || category;
+    const finalUrgency = recDeterministic?.urgencyScore ?? urgencyScore;
+    const finalDueDate = recDeterministic?.dueDate ?? localTime.dueDate;
+    const finalDueDateIso = recDeterministic?.dueDateIso ?? localTime.dueDateIso;
+    const finalDueTimestamp = recDeterministic?.dueTimestamp ?? localTime.dueTimestamp;
 
     writeJevLogEntry({
       triggerType,
@@ -595,11 +683,11 @@ export async function handleJevEvaluate(req: any, res: any) {
       requestPayload: sentPayload,
       result: {
         cleanTitle: deterministicTitle,
-        category,
-        urgencyScore,
+        category: finalCategory,
+        urgencyScore: finalUrgency,
         tags: fallbackTags,
-        dueDate: localTime.dueDate,
-        dueTimestamp: localTime.dueTimestamp,
+        dueDate: finalDueDate,
+        dueTimestamp: finalDueTimestamp,
         durationMinutes: localTime.durationMinutes,
         source: "cherry-calibrated-local"
       },
@@ -608,13 +696,14 @@ export async function handleJevEvaluate(req: any, res: any) {
 
     return res.json({
       cleanTitle: deterministicTitle,
-      category,
-      urgencyScore,
+      category: finalCategory,
+      urgencyScore: finalUrgency,
       tags: fallbackTags,
-      dueDate: localTime.dueDate,
-      dueDateIso: localTime.dueDateIso,
-      dueTimestamp: localTime.dueTimestamp,
+      dueDate: finalDueDate,
+      dueDateIso: finalDueDateIso,
+      dueTimestamp: finalDueTimestamp,
       durationMinutes: localTime.durationMinutes,
+      recurrence: recDeterministic?.rule,
       confidence: 0.85,
       source: "cherry-calibrated-local",
       provider: "fallback",
@@ -689,7 +778,8 @@ export async function handleJevOrganize(req: any, res: any) {
       llmBaseUrl,
       llmApiKey,
       llmModel,
-      clientNowIso
+      clientNowIso,
+      tzOffsetMinutes
     } = req.body || {};
 
     if (!Array.isArray(tasks)) {
@@ -698,13 +788,30 @@ export async function handleJevOrganize(req: any, res: any) {
 
     const parsedRef = clientNowIso ? new Date(clientNowIso) : new Date();
     const referenceDate = !isNaN(parsedRef.getTime()) ? parsedRef : new Date();
+    const tzOffset = normalizeTzOffsetMinutes(tzOffsetMinutes, DEFAULT_TZ_OFFSET_MINUTES);
 
     // SSRF guard when client supplies custom OpenAI-compatible llmBaseUrl
+    // Only validate when the effective/requested provider is actually 'openai-compatible'
+    // so residual llmBaseUrl from settings never blocks Gemini / Jev / Auto-resolved Gemini requests.
     let validatedLlmBaseUrl: string | undefined;
     let activeLlmApiKey: string | undefined =
       typeof llmApiKey === "string" && llmApiKey.trim() ? llmApiKey.trim() : undefined;
 
-    if (llmBaseUrl && typeof llmBaseUrl === "string" && llmBaseUrl.trim()) {
+    const effectiveOrganizeProvider = resolveEffectiveProvider({
+      provider: (provider as AiProviderType) || undefined,
+      geminiApiKey: typeof geminiApiKey === "string" ? geminiApiKey : undefined,
+      geminiModel: typeof geminiModel === "string" ? geminiModel : undefined,
+      llmBaseUrl: typeof llmBaseUrl === "string" ? llmBaseUrl : undefined,
+      llmApiKey: activeLlmApiKey,
+      llmModel: typeof llmModel === "string" ? llmModel : undefined
+    });
+
+    if (
+      (effectiveOrganizeProvider === "openai-compatible" || provider === "openai-compatible") &&
+      llmBaseUrl &&
+      typeof llmBaseUrl === "string" &&
+      llmBaseUrl.trim()
+    ) {
       if (!activeLlmApiKey) {
         return res.status(403).json({
           error: "安全拦截：客户端自定义 OpenAI 兼容接口地址时必须同时提供专属 API Key"
@@ -725,7 +832,8 @@ export async function handleJevOrganize(req: any, res: any) {
       llmBaseUrlFromClient: Boolean(validatedLlmBaseUrl),
       llmApiKey: activeLlmApiKey,
       llmModel: typeof llmModel === "string" ? llmModel : undefined,
-      referenceDate
+      referenceDate,
+      tzOffsetMinutes: tzOffset
     });
 
     writeJevLogEntry({

@@ -18,9 +18,10 @@ export function buildEvaluationCacheKey(parts: {
   text: string;
   minuteBucket: number;
   scheduleHash?: string;
+  tzOffsetMinutes?: number;
 }): string {
   const normText = parts.text.trim().replace(/\s+/g, ' ');
-  return `${parts.provider}|${parts.model}|${parts.minuteBucket}|${parts.scheduleHash || ''}|${normText}`;
+  return `${parts.provider}|${parts.model}|${parts.minuteBucket}|${parts.tzOffsetMinutes ?? ''}|${parts.scheduleHash || ''}|${normText}`;
 }
 
 export function getCachedEvaluation<T = any>(key: string): T | null {

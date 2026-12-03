@@ -26,6 +26,12 @@ import {
 } from 'lucide-react';
 import { TaskItem, TaskCategory, ActiveView, OrganizeActionItem, OrganizePlanResponse } from './types';
 import { TaskSnapshot } from './types/operationLog';
+import {
+  advanceRecurringTaskOnComplete,
+  reconcileRecurringTasksFlow,
+  skipRecurringOccurrence
+} from './shared/recurrence/index.js';
+import { DAY_MS, formatIsoWithOffset, formatRelativeDueLabel, getLocalTzOffsetMinutes } from './shared/time/index.js';
 import { recordOperation, taskToSnapshot, fetchOperationLogsFromCloud, saveOperationLogs } from './utils/operationLog';
 import { 
   evaluateWithJev, 
@@ -515,8 +521,9 @@ export default function App() {
         ? precomputedDecision.cleanTitle.trim()
         : rawInput.replace(/#([\u4e00-\u9fa5\w-]+)/g, '').trim();
 
+      const newId = `task-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`;
       const newTask: TaskItem = {
-        id: `task-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
+        id: newId,
         title: taskTitle,
         rawInput,
         category: precomputedDecision.category,
@@ -528,7 +535,10 @@ export default function App() {
         completed: false,
         createdAt: Date.now(),
         updatedAt: Date.now(),
-        jevConfidence: precomputedDecision.confidence
+        jevConfidence: precomputedDecision.confidence,
+        recurrence: precomputedDecision.recurrence,
+        recurrenceSeriesId: precomputedDecision.recurrence ? `series_${newId}` : undefined,
+        recurrenceOccurrence: precomputedDecision.recurrence ? 1 : undefined
       };
 
       setTasks(prev => [newTask, ...prev]);
@@ -630,6 +640,9 @@ export default function App() {
         dueDateIso: decision.dueDateIso,
         dueTimestamp: decision.dueTimestamp,
         jevConfidence: decision.confidence,
+        recurrence: decision.recurrence,
+        recurrenceSeriesId: decision.recurrence ? `series_${taskId}` : undefined,
+        recurrenceOccurrence: decision.recurrence ? 1 : undefined,
         isEnriching: false,
         updatedAt: updatedAtTs
       };
@@ -647,6 +660,9 @@ export default function App() {
             dueDateIso: decision.dueDateIso,
             dueTimestamp: decision.dueTimestamp,
             jevConfidence: decision.confidence,
+            recurrence: decision.recurrence,
+            recurrenceSeriesId: decision.recurrence ? `series_${taskId}` : undefined,
+            recurrenceOccurrence: decision.recurrence ? 1 : undefined,
             isEnriching: false,
             updatedAt: updatedAtTs
           };
@@ -814,8 +830,9 @@ export default function App() {
         ? decision.cleanTitle.trim()
         : rawInput.replace(/#([\u4e00-\u9fa5\w-]+)/g, '').trim();
 
+      const forceId = `task-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`;
       const newTask: TaskItem = {
-        id: `task-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
+        id: forceId,
         title: taskTitle,
         rawInput,
         category: decision.category,
@@ -827,7 +844,10 @@ export default function App() {
         completed: false,
         createdAt: Date.now(),
         updatedAt: Date.now(),
-        jevConfidence: decision.confidence
+        jevConfidence: decision.confidence,
+        recurrence: decision.recurrence,
+        recurrenceSeriesId: decision.recurrence ? `series_${forceId}` : undefined,
+        recurrenceOccurrence: decision.recurrence ? 1 : undefined
       };
 
       setTasks(prev => [newTask, ...prev]);
@@ -879,20 +899,26 @@ export default function App() {
     tasksToAdd: BatchParsedTask[],
     tasksToAppend: Array<{ matchedTask: TaskItem; supplementalText: string; tags?: string[]; dueDate?: string }>
   ) => {
-    const newTasks: TaskItem[] = tasksToAdd.map(item => ({
-      id: `task-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
-      title: item.title,
-      rawInput: item.rawText,
-      category: item.category,
-      urgencyScore: item.urgencyScore,
-      tags: item.tags,
-      dueDate: item.dueDate,
-      dueDateIso: item.dueDateIso,
-      dueTimestamp: item.dueTimestamp,
-      completed: false,
-      createdAt: Date.now(),
-      updatedAt: Date.now()
-    }));
+    const newTasks: TaskItem[] = tasksToAdd.map(item => {
+      const id = `task-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`;
+      return {
+        id,
+        title: item.title,
+        rawInput: item.rawText,
+        category: item.category,
+        urgencyScore: item.urgencyScore,
+        tags: item.tags,
+        dueDate: item.dueDate,
+        dueDateIso: item.dueDateIso,
+        dueTimestamp: item.dueTimestamp,
+        recurrence: item.recurrence,
+        recurrenceSeriesId: item.recurrence ? `series_${id}` : undefined,
+        recurrenceOccurrence: item.recurrence ? 1 : undefined,
+        completed: false,
+        createdAt: Date.now(),
+        updatedAt: Date.now()
+      };
+    });
 
     let currentTasks = [...tasks];
 
@@ -950,21 +976,71 @@ export default function App() {
     }
   };
 
-  // Toggle complete
+  // Toggle complete (with automatic recurring task advancement & cross-category flow)
   const handleToggleComplete = (id: string) => {
     const target = tasks.find(t => t.id === id);
-    if (target) {
-      const nextCompleted = !target.completed;
+    if (!target) return;
+
+    const nowMs = Date.now();
+    const nextCompleted = !target.completed;
+    const isActiveRecurring = nextCompleted && target.recurrence && !target.recurrence.paused && !target.isRecurrenceHistory;
+
+    if (isActiveRecurring) {
+      const tzOffset = getLocalTzOffsetMinutes();
+      const { completedRecord, nextActiveTask, seriesFinished } = advanceRecurringTaskOnComplete(target, nowMs, tzOffset);
+
       recordOperation(
-        nextCompleted ? 'task_complete' : 'task_uncomplete',
-        nextCompleted ? '完成待办' : '恢复待办',
-        `${nextCompleted ? '完成了' : '取消完成'}待办：「${target.title}」`,
-        [taskToSnapshot({ ...target, completed: nextCompleted }, nextCompleted ? '标记完成' : '恢复待办')]
+        'task_complete',
+        '完成循环待办',
+        nextActiveTask
+          ? `完成了本期「${target.title}」，下一期已自动流转至「${nextActiveTask.category}」(${nextActiveTask.dueDate})`
+          : `完成了最后一期循环待办：「${target.title}」`,
+        [taskToSnapshot(nextActiveTask || completedRecord, nextActiveTask ? `流转至${nextActiveTask.category}` : '循环完结')]
       );
-      const { newlyReachedTiers } = pokemonUnlockService.recordTaskCompletion(id, nextCompleted);
+
+      const { newlyReachedTiers } = pokemonUnlockService.recordTaskCompletion(id, true);
       if (newlyReachedTiers.length > 0) {
         notifyUnlockedTierReached(newlyReachedTiers);
       }
+
+      setTasks(prev => {
+        const mapped = prev.map(t => (t.id === id ? (nextActiveTask || completedRecord) : t));
+        return nextActiveTask ? [...mapped, completedRecord] : mapped;
+      });
+
+      if (cloudStatus.isConfigured && currentUser) {
+        if (nextActiveTask) {
+          syncTaskToCloud(nextActiveTask);
+          syncTaskToCloud(completedRecord);
+        } else {
+          syncTaskToCloud(completedRecord);
+        }
+      }
+
+      if (nextActiveTask) {
+        showToast(
+          `已完成本期「${target.title}」，下期已自动流转至「${nextActiveTask.category}」(${nextActiveTask.dueDate})`,
+          nextActiveTask.category !== activeViewRef.current && activeViewRef.current !== '全部事项' ? '去查看' : undefined,
+          nextActiveTask.category !== activeViewRef.current && activeViewRef.current !== '全部事项'
+            ? () => setActiveView(nextActiveTask.category)
+            : undefined,
+          4200
+        );
+      } else if (seriesFinished) {
+        showToast(`循环任务「${target.title}」已达成全部周期目标！`);
+      }
+      return;
+    }
+
+    recordOperation(
+      nextCompleted ? 'task_complete' : 'task_uncomplete',
+      nextCompleted ? '完成待办' : '恢复待办',
+      `${nextCompleted ? '完成了' : '取消完成'}待办：「${target.title}」`,
+      [taskToSnapshot({ ...target, completed: nextCompleted }, nextCompleted ? '标记完成' : '恢复待办')]
+    );
+    const { newlyReachedTiers } = pokemonUnlockService.recordTaskCompletion(id, nextCompleted);
+    if (newlyReachedTiers.length > 0) {
+      notifyUnlockedTierReached(newlyReachedTiers);
     }
 
     setTasks(prev =>
@@ -973,8 +1049,8 @@ export default function App() {
           const updated = {
             ...t,
             completed: !t.completed,
-            completedAt: !t.completed ? Date.now() : undefined,
-            updatedAt: Date.now()
+            completedAt: !t.completed ? nowMs : undefined,
+            updatedAt: nowMs
           };
           if (cloudStatus.isConfigured && currentUser) {
             syncTaskToCloud(updated);
@@ -985,6 +1061,41 @@ export default function App() {
       })
     );
   };
+
+  // Skip current occurrence of a recurring task
+  const handleSkipRecurringTask = useCallback((id: string) => {
+    const target = tasksRef.current.find(t => t.id === id);
+    if (!target || !target.recurrence || target.completed || target.isRecurrenceHistory) return;
+
+    const nowMs = Date.now();
+    const tzOffset = getLocalTzOffsetMinutes();
+    const { skippedRecord, nextActiveTask, seriesFinished } = skipRecurringOccurrence(target, nowMs, tzOffset);
+
+    setTasks(prev => {
+      const mapped = prev.map(t => (t.id === id ? (nextActiveTask || skippedRecord) : t));
+      return nextActiveTask ? [...mapped, skippedRecord] : mapped;
+    });
+
+    if (cloudStatus.isConfigured && currentUser) {
+      syncTaskToCloud(skippedRecord);
+      if (nextActiveTask) syncTaskToCloud(nextActiveTask);
+    }
+
+    recordOperation(
+      'recurring_flow',
+      '跳过本期循环',
+      nextActiveTask
+        ? `已跳过本期「${target.title}」，下一期已推进至「${nextActiveTask.category}」(${nextActiveTask.dueDate})`
+        : `已跳过并完结循环任务「${target.title}」`,
+      [taskToSnapshot(nextActiveTask || skippedRecord, '跳过本期')]
+    );
+
+    if (nextActiveTask) {
+      showToast(`已跳过本期「${target.title}」，下期已流转至「${nextActiveTask.category}」(${nextActiveTask.dueDate})`);
+    } else if (seriesFinished) {
+      showToast(`循环任务「${target.title}」已到达周期终点`);
+    }
+  }, [cloudStatus.isConfigured, currentUser, showToast]);
 
   // Update task
   const handleUpdateTask = (updated: TaskItem) => {
@@ -1031,20 +1142,24 @@ export default function App() {
 
   // Defer task (延后待办)
   const handleDeferTask = (id: string) => {
-    const ONE_DAY = 24 * 3600 * 1000;
+    const nowMs = Date.now();
+    const tzOffset = getLocalTzOffsetMinutes();
     setTasks(prev =>
       prev.map(t => {
         if (t.id === id) {
           const nextCategory: TaskCategory = t.category === '即刻完成' ? '近期完成' : '规划待办';
-          const nextDueDate = t.category === '即刻完成' ? '明天处理' : '稍后规划';
-          const nextIso = new Date(Date.now() + ONE_DAY).toISOString();
+          const baseTs = (typeof t.dueTimestamp === 'number' && t.dueTimestamp > nowMs) ? t.dueTimestamp : nowMs;
+          const nextTs = baseTs + DAY_MS;
+          const nextDueDate = t.category === '即刻完成' ? formatRelativeDueLabel(nextTs, nowMs, tzOffset) : '稍后规划';
+          const nextIso = formatIsoWithOffset(nextTs, tzOffset);
           const updated = {
             ...t,
             category: nextCategory,
             dueDate: nextDueDate,
             dueDateIso: nextIso,
+            dueTimestamp: nextTs,
             isStale: false,
-            updatedAt: Date.now()
+            updatedAt: nowMs
           };
           if (cloudStatus.isConfigured && currentUser) {
             syncTaskToCloud(updated);
@@ -1099,6 +1214,70 @@ export default function App() {
   useEffect(() => {
     tasksRef.current = tasks;
   }, [tasks]);
+
+  // Automatic Recurring Tasks Flow Reconciliation (on mount, tab focus, and every 10 minutes)
+  const runRecurringFlowReconcile = useCallback(() => {
+    const nowMs = Date.now();
+    const tzOffset = getLocalTzOffsetMinutes();
+    const current = tasksRef.current;
+    if (!current || current.length === 0) return;
+
+    const { tasks: reconciled, flowedTasks, missedRecords } = reconcileRecurringTasksFlow(current, nowMs, tzOffset);
+    if (flowedTasks.length > 0 || missedRecords.length > 0) {
+      const merged = missedRecords.length > 0 ? [...reconciled, ...missedRecords] : reconciled;
+      setTasks(merged);
+      if (cloudStatus.isConfigured && currentUser) {
+        for (const f of flowedTasks) {
+          syncTaskToCloud(f.task);
+        }
+        for (const m of missedRecords) {
+          syncTaskToCloud(m);
+        }
+      }
+      if (flowedTasks.length > 0) {
+        recordOperation(
+          'recurring_flow',
+          '循环任务自动流转',
+          `共有 ${flowedTasks.length} 项循环待办已按周期窗口自动流转分类`,
+          flowedTasks.map(f => taskToSnapshot(f.task, `${f.from} → ${f.to}`))
+        );
+      }
+      if (missedRecords.length > 0) {
+        const firstMissed = missedRecords[0];
+        showToast(
+          `有 ${missedRecords.length} 次往期循环任务（如「${firstMissed.title}」）未完成，已记为未办并结转至最新周期`,
+          '查看日历',
+          () => setActiveView('轨迹'),
+          4500
+        );
+      } else if (flowedTasks.length > 0) {
+        const first = flowedTasks[0];
+        showToast(
+          flowedTasks.length === 1
+            ? `循环任务「${first.task.title}」已自动流转至「${first.to}」`
+            : `${flowedTasks.length} 项循环任务已按周期自动流转`,
+          '查看',
+          () => setActiveView(first.to),
+          4000
+        );
+      }
+    }
+  }, [cloudStatus.isConfigured, currentUser, showToast]);
+
+  useEffect(() => {
+    runRecurringFlowReconcile();
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        runRecurringFlowReconcile();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    const intervalId = setInterval(runRecurringFlowReconcile, 10 * 60_000);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibility);
+      clearInterval(intervalId);
+    };
+  }, [runRecurringFlowReconcile]);
 
   // Fetch single-shot AI batch organize plan for preview modal
   const fetchAiOrganizePlan = useCallback(async () => {
@@ -1478,9 +1657,10 @@ export default function App() {
     await refreshTasksFromCloud();
   };
 
-  // Filter tasks by active category and search/tags
+  // Filter tasks by active category and search/tags (exclude uncompleted missed/skipped recurrence history from active list)
   const filteredTasks = useMemo(() => {
     return tasks.filter(t => {
+      if (t.isRecurrenceHistory && !t.completed) return false;
       if (filterTag && !t.tags.includes(filterTag)) return false;
       if (searchQuery.trim()) {
         const query = searchQuery.toLowerCase();
@@ -1670,32 +1850,35 @@ export default function App() {
   };
 
   // Task category tabs for main task section
-  const taskCategoryTabs = useMemo(() => [
-    {
-      view: '即刻完成' as ActiveView,
-      label: '即刻完成',
-      icon: <Zap className="w-3.5 h-3.5 stroke-[1.65] text-[var(--accent-amber)]" />,
-      count: tasks.filter(t => t.category === '即刻完成' && !t.completed).length
-    },
-    {
-      view: '近期完成' as ActiveView,
-      label: '近期完成',
-      icon: <CalendarDays className="w-3.5 h-3.5 stroke-[1.65] text-[var(--accent-sky)]" />,
-      count: tasks.filter(t => t.category === '近期完成' && !t.completed).length
-    },
-    {
-      view: '规划待办' as ActiveView,
-      label: '规划待办',
-      icon: <Compass className="w-3.5 h-3.5 stroke-[1.65] text-[var(--accent-indigo)]" />,
-      count: tasks.filter(t => t.category === '规划待办' && !t.completed).length
-    },
-    {
-      view: '全部事项' as ActiveView,
-      label: '全部事项',
-      icon: <Layers className="w-3.5 h-3.5 stroke-[1.65] text-[var(--accent-emerald)]" />,
-      count: tasks.filter(t => !t.completed).length
-    }
-  ], [tasks]);
+  const taskCategoryTabs = useMemo(() => {
+    const activePending = tasks.filter(t => !t.completed && !t.isRecurrenceHistory);
+    return [
+      {
+        view: '即刻完成' as ActiveView,
+        label: '即刻完成',
+        icon: <Zap className="w-3.5 h-3.5 stroke-[1.65] text-[var(--accent-amber)]" />,
+        count: activePending.filter(t => t.category === '即刻完成').length
+      },
+      {
+        view: '近期完成' as ActiveView,
+        label: '近期完成',
+        icon: <CalendarDays className="w-3.5 h-3.5 stroke-[1.65] text-[var(--accent-sky)]" />,
+        count: activePending.filter(t => t.category === '近期完成').length
+      },
+      {
+        view: '规划待办' as ActiveView,
+        label: '规划待办',
+        icon: <Compass className="w-3.5 h-3.5 stroke-[1.65] text-[var(--accent-indigo)]" />,
+        count: activePending.filter(t => t.category === '规划待办').length
+      },
+      {
+        view: '全部事项' as ActiveView,
+        label: '全部事项',
+        icon: <Layers className="w-3.5 h-3.5 stroke-[1.65] text-[var(--accent-emerald)]" />,
+        count: activePending.length
+      }
+    ];
+  }, [tasks]);
 
   return (
     <div 
@@ -1957,6 +2140,7 @@ export default function App() {
                 tasks={tasks}
                 theme={settings.theme}
                 onSelectCategory={(cat) => setActiveView(cat)}
+                onUpdateTask={handleUpdateTask}
               />
             ) : (
               <TaskSection
@@ -1977,6 +2161,7 @@ export default function App() {
                 onDeleteTask={handleDeleteTask}
                 onMoveToPlanning={handleMoveToPlanning}
                 onDeferTask={handleDeferTask}
+                onSkipRecurring={handleSkipRecurringTask}
                 onStartGesture={handleStartGesture}
                 onStartCherryClock={handleStartCherryClock}
               />

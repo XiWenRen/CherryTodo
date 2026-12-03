@@ -9,8 +9,10 @@ import {
   CheckSquare,
   Square
 } from 'lucide-react';
-import { TaskItem as ITaskItem, TaskCategory } from '../types';
+import { TaskItem as ITaskItem, TaskCategory, RecurrenceRule } from '../types';
 import { splitTasksWithJev, extractDateTime, extractFlomoTags, detectDuplicateWithJev } from '../utils/jev';
+import { getLocalTzOffsetMinutes } from '../shared/time/index.js';
+import { buildRecurrenceDueFields, computeNextOccurrence, parseChineseRecurrence } from '../shared/recurrence/index.js';
 import { BACKDROP_VARIANTS, SHEET_VARIANTS } from '../design/motion';
 
 export interface BatchParsedTask {
@@ -23,6 +25,7 @@ export interface BatchParsedTask {
   dueDate?: string;
   dueDateIso?: string;
   dueTimestamp?: number;
+  recurrence?: RecurrenceRule;
   selected: boolean;
   duplicateInfo?: {
     matchedTask: ITaskItem;
@@ -72,13 +75,20 @@ export const JevBatchSplitModal: React.FC<JevBatchSplitModalProps> = ({
 
     try {
       const splitStrings = splitTasksWithJev(text);
+      const tzOffset = getLocalTzOffsetMinutes();
+      const nowMs = Date.now();
       const items: BatchParsedTask[] = splitStrings.map((str, index) => {
-        const { dueDate, dueDateIso, dueTimestamp, cleanTitle } = extractDateTime(str);
+        const parsedRec = parseChineseRecurrence(str, nowMs, tzOffset);
+        const { dueDate, dueDateIso, dueTimestamp, cleanTitle: dtCleanTitle } = extractDateTime(str);
+        const cleanTitle = (parsedRec?.cleanTitle && parsedRec.cleanTitle.length >= 2) ? parsedRec.cleanTitle : dtCleanTitle;
         const { tags } = extractFlomoTags(cleanTitle);
 
         const lower = str.toLowerCase();
         let category: TaskCategory = '近期完成';
         let urgencyScore = 0.65;
+        let finalDueDate = dueDate;
+        let finalDueDateIso = dueDateIso;
+        let finalDueTimestamp = dueTimestamp;
 
         const isPast = /(昨天|昨日|昨晚|昨早|前天|前日|前晚|大前天|上周|上星期)/.test(lower);
         if (!isPast && (/(今天|今晚|下午|马上|紧急|现在|尽快|宕机|告警|502)/.test(lower) || (dueDate && dueDate.includes('今天')))) {
@@ -87,6 +97,18 @@ export const JevBatchSplitModal: React.FC<JevBatchSplitModalProps> = ({
         } else if (/(下个月|明年|长远|规划|计划|想学|学习|调研)/.test(lower)) {
           category = '规划待办';
           urgencyScore = 0.3;
+        }
+
+        if (parsedRec) {
+          const nextMs = computeNextOccurrence(parsedRec.rule, nowMs, tzOffset, { inclusive: true });
+          if (nextMs !== null) {
+            const rf = buildRecurrenceDueFields(parsedRec.rule, nextMs, nowMs, tzOffset);
+            category = rf.category;
+            urgencyScore = rf.urgencyScore;
+            finalDueDate = rf.dueDate;
+            finalDueDateIso = rf.dueDateIso;
+            finalDueTimestamp = rf.dueTimestamp;
+          }
         }
 
         const dupCheck = detectDuplicateWithJev(str, existingTasks);
@@ -98,9 +120,10 @@ export const JevBatchSplitModal: React.FC<JevBatchSplitModalProps> = ({
           category,
           urgencyScore,
           tags,
-          dueDate,
-          dueDateIso,
-          dueTimestamp,
+          dueDate: finalDueDate,
+          dueDateIso: finalDueDateIso,
+          dueTimestamp: finalDueTimestamp,
+          recurrence: parsedRec?.rule,
           selected: true,
           duplicateInfo: dupCheck.isDuplicate && dupCheck.matchedTask ? {
             matchedTask: dupCheck.matchedTask,

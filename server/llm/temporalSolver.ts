@@ -2,6 +2,16 @@ import {
   buildScheduleContextAndHourCriteria,
   ScheduledTaskSummary
 } from '../jevScheduleHelper.js';
+import {
+  DAY_MS,
+  DEFAULT_TZ_OFFSET_MINUTES,
+  formatIsoWithOffset,
+  formatRelativeDueLabel,
+  getWallClockParts,
+  normalizeTzOffsetMinutes,
+  pad2,
+  wallClockToEpochMs
+} from '../../src/shared/time/index.js';
 import { StructuredTemporalIntent } from './types.js';
 
 export interface SolvedTemporalResult {
@@ -13,27 +23,11 @@ export interface SolvedTemporalResult {
   urgencyScore: number;
 }
 
-function pad2(n: number): string {
-  return String(n).padStart(2, '0');
-}
-
-function formatDayLabel(target: Date, now: Date): string {
-  const targetDayStart = new Date(target.getFullYear(), target.getMonth(), target.getDate()).getTime();
-  const nowDayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-  const dayDiff = Math.round((targetDayStart - nowDayStart) / (24 * 3600 * 1000));
-
-  if (dayDiff === 0) return '今天';
-  if (dayDiff === 1) return '明天';
-  if (dayDiff === 2) return '后天';
-  if (dayDiff === -1) return '昨天';
-  if (dayDiff === -2) return '前天';
-  if (target.getFullYear() === now.getFullYear()) {
-    return `${pad2(target.getMonth() + 1)}-${pad2(target.getDate())}`;
-  }
-  return `${target.getFullYear()}-${pad2(target.getMonth() + 1)}-${pad2(target.getDate())}`;
-}
-
-function parseYmd(dateStr?: string, now?: Date): { y: number; m: number; d: number } | null {
+function parseYmd(
+  dateStr: string | undefined,
+  nowMs: number,
+  tzOffset: number
+): { y: number; m: number; d: number } | null {
   if (!dateStr) return null;
   const trimmed = dateStr.trim();
   const match = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(trimmed);
@@ -45,16 +39,16 @@ function parseYmd(dateStr?: string, now?: Date): { y: number; m: number; d: numb
     return null;
   }
   // Defensive fallback if an LLM outputs Chinese relative day tokens in `date`
-  if (now) {
-    let offsetDays: number | null = null;
-    if (/^(今天|今日)$/.test(trimmed)) offsetDays = 0;
-    else if (/^(明天|明日)$/.test(trimmed)) offsetDays = 1;
-    else if (/^后天$/.test(trimmed)) offsetDays = 2;
-    else if (/^大后天$/.test(trimmed)) offsetDays = 3;
-    if (offsetDays !== null) {
-      const target = new Date(now.getFullYear(), now.getMonth(), now.getDate() + offsetDays);
-      return { y: target.getFullYear(), m: target.getMonth() + 1, d: target.getDate() };
-    }
+  let offsetDays: number | null = null;
+  if (/^(今天|今日)$/.test(trimmed)) offsetDays = 0;
+  else if (/^(明天|明日)$/.test(trimmed)) offsetDays = 1;
+  else if (/^后天$/.test(trimmed)) offsetDays = 2;
+  else if (/^大后天$/.test(trimmed)) offsetDays = 3;
+  if (offsetDays !== null) {
+    const nowParts = getWallClockParts(nowMs, tzOffset);
+    const targetMs = wallClockToEpochMs(nowParts.year, nowParts.month, nowParts.day, 0, 0, 0, tzOffset) + offsetDays * DAY_MS;
+    const tp = getWallClockParts(targetMs, tzOffset);
+    return { y: tp.year, m: tp.month, d: tp.day };
   }
   return null;
 }
@@ -71,19 +65,12 @@ function parseHm(timeStr?: string): { h: number; min: number } | null {
 
 const EXPLICIT_CLOCK_TIME_REGEX = /(\d{1,2}[:：]\d{2}|\d{1,2}\s*点|[一二两三四五六七八九十]+点)/;
 
-function isSameCalendarDay(a: Date, b: Date): boolean {
-  return (
-    a.getFullYear() === b.getFullYear() &&
-    a.getMonth() === b.getMonth() &&
-    a.getDate() === b.getDate()
-  );
-}
-
-function pickEndOfDayTime(now: Date, isToday: boolean): { h: number; min: number; sec: number } {
+function pickEndOfDayTime(nowMs: number, tzOffset: number, isToday: boolean): { h: number; min: number; sec: number } {
   if (!isToday) {
     return { h: 18, min: 0, sec: 0 };
   }
-  const nowMin = now.getHours() * 60 + now.getMinutes();
+  const nowParts = getWallClockParts(nowMs, tzOffset);
+  const nowMin = nowParts.hour * 60 + nowParts.minute;
   if (nowMin < 17 * 60 + 30) {
     return { h: 18, min: 0, sec: 0 };
   }
@@ -96,11 +83,12 @@ function pickEndOfDayTime(now: Date, isToday: boolean): { h: number; min: number
 function pickConflictFreeHour(
   preferredPeriod: StructuredTemporalIntent['preferredPeriod'],
   targetHourCriteria: Record<string, string>,
-  referenceDate: Date,
+  nowMs: number,
+  tzOffset: number,
   isToday: boolean
 ): { h: number; min: number; sec: number } {
   if (preferredPeriod === 'end_of_day') {
-    return pickEndOfDayTime(referenceDate, isToday);
+    return pickEndOfDayTime(nowMs, tzOffset, isToday);
   }
 
   const periodRanges: Record<'morning' | 'noon' | 'afternoon' | 'evening' | 'any', number[]> = {
@@ -118,21 +106,13 @@ function pickConflictFreeHour(
   const candidates = periodRanges[periodKey];
 
   if (isToday) {
-    const minAllowedMs = referenceDate.getTime() + 30 * 60_000;
+    const nowParts = getWallClockParts(nowMs, tzOffset);
+    const minAllowedMs = nowMs + 30 * 60_000;
     const isSlotStrictlyAfterThreshold = (hour: number, min = 0): boolean => {
-      const slot = new Date(
-        referenceDate.getFullYear(),
-        referenceDate.getMonth(),
-        referenceDate.getDate(),
-        hour,
-        min,
-        0,
-        0
-      );
-      return slot.getTime() > minAllowedMs;
+      const slotMs = wallClockToEpochMs(nowParts.year, nowParts.month, nowParts.day, hour, min, 0, tzOffset);
+      return slotMs > minAllowedMs;
     };
 
-    // 1. Prefer an explicit free window matching the preferred period and strictly > now + 30min
     for (const hour of candidates) {
       if (!isSlotStrictlyAfterThreshold(hour, 0)) continue;
       const key = `${pad2(hour)}:00`;
@@ -142,7 +122,6 @@ function pickConflictFreeHour(
       }
     }
 
-    // 2. Roll forward to any subsequent free window today strictly > now + 30min
     for (const [key, desc] of Object.entries(targetHourCriteria)) {
       if (key.includes(':') && (desc.includes('空闲') || desc.includes('强烈推荐'))) {
         const parsed = parseHm(key);
@@ -152,14 +131,12 @@ function pickConflictFreeHour(
       }
     }
 
-    // 3. Fallback to 22:00 if still > now + 30min, otherwise 23:59
     if (isSlotStrictlyAfterThreshold(22, 0)) {
       return { h: 22, min: 0, sec: 0 };
     }
     return { h: 23, min: 59, sec: 59 };
   }
 
-  // Future day: prefer a conflict-free slot on that day within preferredPeriod
   for (const hour of candidates) {
     const key = `${pad2(hour)}:00`;
     const desc = targetHourCriteria[key] || '';
@@ -174,7 +151,6 @@ function pickConflictFreeHour(
     }
   }
 
-  // Canonical start hour fallback for future day
   if (preferredPeriod === 'morning') return { h: 9, min: 30, sec: 0 };
   if (preferredPeriod === 'noon') return { h: 12, min: 0, sec: 0 };
   if (preferredPeriod === 'afternoon') return { h: 14, min: 0, sec: 0 };
@@ -186,7 +162,7 @@ function computeCalibratedUrgencyScore(
   urgencyLevel: number,
   category: string,
   dueTimestamp: number | undefined,
-  referenceDate: Date
+  nowMs: number
 ): number {
   const clampedLevel = Math.max(1, Math.min(5, Math.round(urgencyLevel || 3)));
   const baseByLevel: Record<number, number> = {
@@ -205,7 +181,7 @@ function computeCalibratedUrgencyScore(
   }
 
   if (typeof dueTimestamp === 'number' && !isNaN(dueTimestamp)) {
-    const diffHours = (dueTimestamp - referenceDate.getTime()) / (1000 * 60 * 60);
+    const diffHours = (dueTimestamp - nowMs) / (1000 * 60 * 60);
     if (diffHours <= 2) {
       score = Math.max(score, 0.92);
     } else if (diffHours <= 8) {
@@ -220,7 +196,8 @@ function computeCalibratedUrgencyScore(
 
 /**
  * Deterministic Calendar & Conflict-Free Schedule Solver.
- * Converts structured LLM temporal intent into concrete timestamps and non-conflicting slots.
+ * Converts structured LLM temporal intent into concrete timestamps and non-conflicting slots
+ * using the client's timezone offset (`tzOffsetMinutes`).
  */
 export function solveTemporalAndSchedule(
   temporal: StructuredTemporalIntent | undefined,
@@ -228,11 +205,14 @@ export function solveTemporalAndSchedule(
   urgencyLevel: number,
   referenceDate: Date = new Date(),
   existingSchedule?: ScheduledTaskSummary[],
-  rawText: string = ''
+  rawText: string = '',
+  tzOffsetMinutes: number = DEFAULT_TZ_OFFSET_MINUTES
 ): SolvedTemporalResult {
-  const now = referenceDate instanceof Date && !isNaN(referenceDate.getTime())
-    ? new Date(referenceDate.getTime())
-    : new Date();
+  const nowMs = referenceDate instanceof Date && !isNaN(referenceDate.getTime())
+    ? referenceDate.getTime()
+    : Date.now();
+  const tzOffset = normalizeTzOffsetMinutes(tzOffsetMinutes);
+  const nowParts = getWallClockParts(nowMs, tzOffset);
 
   let intent: StructuredTemporalIntent = temporal ? { ...temporal } : { mode: 'none' };
 
@@ -240,43 +220,38 @@ export function solveTemporalAndSchedule(
   if (intent.mode === 'fuzzy_long_term') {
     return {
       dueDate: '长期规划',
-      urgencyScore: computeCalibratedUrgencyScore(urgencyLevel, category, undefined, now)
+      urgencyScore: computeCalibratedUrgencyScore(urgencyLevel, category, undefined, nowMs)
     };
   }
 
   // 2. Relative offset in minutes (e.g. "半小时后", "2小时后")
   if (intent.mode === 'relative_offset' && typeof intent.offsetMinutes === 'number' && intent.offsetMinutes > 0) {
-    const target = new Date(now.getTime() + intent.offsetMinutes * 60_000);
-    const y = target.getFullYear();
-    const m = pad2(target.getMonth() + 1);
-    const d = pad2(target.getDate());
-    const hh = pad2(target.getHours());
-    const mm = pad2(target.getMinutes());
-    const dueTimestamp = target.getTime();
+    const dueTimestamp = nowMs + intent.offsetMinutes * 60_000;
     return {
-      dueDate: `${formatDayLabel(target, now)} ${hh}:${mm}`,
-      dueDateIso: `${y}-${m}-${d}T${hh}:${mm}:00`,
+      dueDate: formatRelativeDueLabel(dueTimestamp, nowMs, tzOffset),
+      dueDateIso: formatIsoWithOffset(dueTimestamp, tzOffset),
       dueTimestamp,
       durationMinutes: intent.estimatedMinutes,
-      urgencyScore: computeCalibratedUrgencyScore(urgencyLevel, category, dueTimestamp, now)
+      urgencyScore: computeCalibratedUrgencyScore(urgencyLevel, category, dueTimestamp, nowMs)
     };
   }
 
   // 3. Exact date + time (or time range)
   if (intent.mode === 'exact_datetime') {
-    const ymd = parseYmd(intent.date, now) || {
-      y: now.getFullYear(),
-      m: now.getMonth() + 1,
-      d: now.getDate()
+    const ymd = parseYmd(intent.date, nowMs, tzOffset) || {
+      y: nowParts.year,
+      m: nowParts.month,
+      d: nowParts.day
     };
     const hmStart = parseHm(intent.startTime);
     if (hmStart) {
-      const startDate = new Date(ymd.y, ymd.m - 1, ymd.d, hmStart.h, hmStart.min, 0, 0);
+      let startTimestamp = wallClockToEpochMs(ymd.y, ymd.m, ymd.d, hmStart.h, hmStart.min, 0, tzOffset);
 
       // Guardrail: prevent LLM from copying current clock time or hallucinating a past clock time today when user gave no explicit clock time
+      const isSameDay = ymd.y === nowParts.year && ymd.m === nowParts.month && ymd.d === nowParts.day;
       const isHallucinatedTodayTime =
-        isSameCalendarDay(startDate, now) &&
-        (Math.abs(startDate.getTime() - now.getTime()) <= 5 * 60_000 || startDate.getTime() <= now.getTime());
+        isSameDay &&
+        (Math.abs(startTimestamp - nowMs) <= 5 * 60_000 || startTimestamp <= nowMs);
       const hasExplicitClockInText = rawText ? EXPLICIT_CLOCK_TIME_REGEX.test(rawText) : false;
 
       if (isHallucinatedTodayTime && !hasExplicitClockInText) {
@@ -290,44 +265,30 @@ export function solveTemporalAndSchedule(
         };
       } else {
         // If no explicit date was supplied and the time today has already passed, roll to tomorrow
-        if (!intent.date && startDate.getTime() < now.getTime()) {
-          startDate.setDate(startDate.getDate() + 1);
+        if (!intent.date && startTimestamp < nowMs) {
+          startTimestamp += DAY_MS;
         }
 
         let durationMinutes = intent.estimatedMinutes;
-        let timeLabel = `${pad2(startDate.getHours())}:${pad2(startDate.getMinutes())}`;
+        let endTimestamp: number | undefined;
 
         const hmEnd = parseHm(intent.endTime);
         if (hmEnd) {
-          const endDate = new Date(
-            startDate.getFullYear(),
-            startDate.getMonth(),
-            startDate.getDate(),
-            hmEnd.h,
-            hmEnd.min,
-            0,
-            0
-          );
-          if (endDate.getTime() <= startDate.getTime()) {
-            endDate.setDate(endDate.getDate() + 1);
+          const sp = getWallClockParts(startTimestamp, tzOffset);
+          let endMs = wallClockToEpochMs(sp.year, sp.month, sp.day, hmEnd.h, hmEnd.min, 0, tzOffset);
+          if (endMs <= startTimestamp) {
+            endMs += DAY_MS;
           }
-          durationMinutes = Math.max(15, Math.round((endDate.getTime() - startDate.getTime()) / 60_000));
-          timeLabel = `${timeLabel}-${pad2(endDate.getHours())}:${pad2(endDate.getMinutes())}`;
+          endTimestamp = endMs;
+          durationMinutes = Math.max(15, Math.round((endTimestamp - startTimestamp) / 60_000));
         }
 
-        const y = startDate.getFullYear();
-        const m = pad2(startDate.getMonth() + 1);
-        const d = pad2(startDate.getDate());
-        const hh = pad2(startDate.getHours());
-        const mm = pad2(startDate.getMinutes());
-        const dueTimestamp = startDate.getTime();
-
         return {
-          dueDate: `${formatDayLabel(startDate, now)} ${timeLabel}`,
-          dueDateIso: `${y}-${m}-${d}T${hh}:${mm}:00`,
-          dueTimestamp,
+          dueDate: formatRelativeDueLabel(startTimestamp, nowMs, tzOffset, endTimestamp),
+          dueDateIso: formatIsoWithOffset(startTimestamp, tzOffset),
+          dueTimestamp: startTimestamp,
           durationMinutes,
-          urgencyScore: computeCalibratedUrgencyScore(urgencyLevel, category, dueTimestamp, now)
+          urgencyScore: computeCalibratedUrgencyScore(urgencyLevel, category, startTimestamp, nowMs)
         };
       }
     }
@@ -336,56 +297,47 @@ export function solveTemporalAndSchedule(
   // 4. Exact date without clock time, OR immediate task needing a sensible today deadline
   const shouldAutoScheduleToday = intent.mode === 'none' && category === '即刻完成';
   if (intent.mode === 'exact_date_only' || shouldAutoScheduleToday) {
-    const ymd = parseYmd(intent.date, now) || {
-      y: now.getFullYear(),
-      m: now.getMonth() + 1,
-      d: now.getDate()
+    const ymd = parseYmd(intent.date, nowMs, tzOffset) || {
+      y: nowParts.year,
+      m: nowParts.month,
+      d: nowParts.day
     };
-    const targetDay = new Date(ymd.y, ymd.m - 1, ymd.d, 0, 0, 0, 0);
-    const isToday = isSameCalendarDay(targetDay, now);
+    const isToday = ymd.y === nowParts.year && ymd.m === nowParts.month && ymd.d === nowParts.day;
 
-    // Immediate task with no explicit time uses sensible end-of-day deadline (18:00 / 22:00 / 23:59)
     const effectivePeriod: StructuredTemporalIntent['preferredPeriod'] = shouldAutoScheduleToday
       ? 'end_of_day'
       : intent.preferredPeriod;
 
-    const scheduleRefDate = isToday
-      ? now
-      : new Date(ymd.y, ymd.m - 1, ymd.d, 8, 0, 0, 0);
+    const scheduleRefMs = isToday
+      ? nowMs
+      : wallClockToEpochMs(ymd.y, ymd.m, ymd.d, 8, 0, 0, tzOffset);
 
     const { targetHourCriteria, freeWindowSummary } = buildScheduleContextAndHourCriteria(
       existingSchedule,
       '',
-      scheduleRefDate
+      new Date(scheduleRefMs),
+      tzOffset
     );
 
-    const chosen = pickConflictFreeHour(effectivePeriod, targetHourCriteria, now, isToday);
-    targetDay.setHours(chosen.h, chosen.min, chosen.sec, 0);
+    const chosen = pickConflictFreeHour(effectivePeriod, targetHourCriteria, nowMs, tzOffset, isToday);
+    let dueTimestamp = wallClockToEpochMs(ymd.y, ymd.m, ymd.d, chosen.h, chosen.min, chosen.sec, tzOffset);
 
-    // Extra guarantee: if scheduled for today, ensure timestamp is strictly > now
-    if (isToday && targetDay.getTime() <= now.getTime()) {
-      targetDay.setHours(23, 59, 59, 0);
+    if (isToday && dueTimestamp <= nowMs) {
+      dueTimestamp = wallClockToEpochMs(ymd.y, ymd.m, ymd.d, 23, 59, 59, tzOffset);
     }
 
-    const y = targetDay.getFullYear();
-    const m = pad2(targetDay.getMonth() + 1);
-    const d = pad2(targetDay.getDate());
-    const hh = pad2(targetDay.getHours());
-    const mm = pad2(targetDay.getMinutes());
-    const dueTimestamp = targetDay.getTime();
-
     return {
-      dueDate: `${formatDayLabel(targetDay, now)} ${hh}:${mm}`,
-      dueDateIso: `${y}-${m}-${d}T${hh}:${mm}:00`,
+      dueDate: formatRelativeDueLabel(dueTimestamp, nowMs, tzOffset),
+      dueDateIso: formatIsoWithOffset(dueTimestamp, tzOffset),
       dueTimestamp,
       durationMinutes: intent.estimatedMinutes,
       freeWindowSummary: isToday ? freeWindowSummary : undefined,
-      urgencyScore: computeCalibratedUrgencyScore(urgencyLevel, category, dueTimestamp, now)
+      urgencyScore: computeCalibratedUrgencyScore(urgencyLevel, category, dueTimestamp, nowMs)
     };
   }
 
   // 5. No specific schedule (近期完成 / 规划待办 without date)
   return {
-    urgencyScore: computeCalibratedUrgencyScore(urgencyLevel, category, undefined, now)
+    urgencyScore: computeCalibratedUrgencyScore(urgencyLevel, category, undefined, nowMs)
   };
 }

@@ -18,12 +18,28 @@ export interface StructuredTemporalIntent {
   estimatedMinutes?: number;
 }
 
+export interface StructuredRecurrenceIntent {
+  isRecurring: boolean;
+  frequency?: 'daily' | 'workdays' | 'weekends' | 'weekly' | 'monthly' | 'yearly';
+  interval?: number;
+  byWeekdays?: number[]; // 1=Mon..7=Sun
+  byMonthDay?: number; // 1..31 or -1
+  byMonth?: number; // 1..12
+  bySetPos?: { nth: 1 | 2 | 3 | 4 | -1; weekday: number };
+  timeOfDay?: string; // HH:MM
+  anchorMode?: 'schedule' | 'completion';
+  endType?: 'never' | 'until' | 'count';
+  untilDate?: string; // YYYY-MM-DD
+  maxCount?: number;
+}
+
 export interface StructuredTaskExtraction {
   cleanTitle: string;
   category: '即刻完成' | '近期完成' | '规划待办';
   urgencyLevel: number; // 1..5
   tags: string[]; // 1..2 concrete granular tags
   temporal: StructuredTemporalIntent;
+  recurrence?: StructuredRecurrenceIntent;
   needsCleanup?: boolean;
 }
 
@@ -39,6 +55,7 @@ export interface ProviderRequestConfig {
   jevEndpoint?: string;
   userTags?: string[];
   referenceDate?: Date;
+  tzOffsetMinutes?: number;
 }
 
 export interface ProviderCallResult {
@@ -67,6 +84,7 @@ export interface OrganizeTaskInput {
   createdAt: number | string;
   updatedAt?: number | string;
   completed?: boolean;
+  recurrence?: any;
 }
 
 export interface OrganizeActionItem {

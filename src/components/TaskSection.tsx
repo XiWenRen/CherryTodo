@@ -23,6 +23,7 @@ interface TaskSectionProps {
   onDeleteTask: (id: string) => void;
   onMoveToPlanning: (id: string) => void;
   onDeferTask?: (id: string) => void;
+  onSkipRecurring?: (id: string) => void;
   onStartGesture?: (task: ITaskItem, point: { x: number; y: number }, cardRect: CardRect) => void;
   onStartCherryClock?: (task: ITaskItem) => void;
 }
@@ -45,6 +46,7 @@ export const TaskSection: React.FC<TaskSectionProps> = ({
   onDeleteTask,
   onMoveToPlanning,
   onDeferTask,
+  onSkipRecurring,
   onStartGesture,
   onStartCherryClock
 }) => {
@@ -196,6 +198,7 @@ export const TaskSection: React.FC<TaskSectionProps> = ({
                 onDelete={onDeleteTask}
                 onMoveToPlanning={onMoveToPlanning}
                 onDefer={onDeferTask}
+                onSkipRecurring={onSkipRecurring}
                 onStartGesture={onStartGesture}
                 onStartCherryClock={onStartCherryClock}
               />
