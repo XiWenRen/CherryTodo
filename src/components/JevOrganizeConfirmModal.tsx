@@ -89,9 +89,34 @@ export const JevOrganizeConfirmModal: React.FC<JevOrganizeConfirmModalProps> = (
   const actionableItems = useMemo(() => {
     if (!plan?.actions) return [];
     return plan.actions.filter(
-      (item): item is OrganizeActionItem & { action: Exclude<OrganizeActionType, 'keep'> } =>
-        item.action !== 'keep' && taskMap.has(item.taskId)
+      (item): item is OrganizeActionItem & { action: Exclude<OrganizeActionType, 'keep'> } => {
+        if (item.action === 'keep') return false;
+        const t = taskMap.get(item.taskId);
+        if (!t || t.completed || t.isRecurrenceHistory) return false;
+        if (
+          t.recurrence &&
+          !t.recurrence.paused &&
+          (item.action === 'suggest_cleanup' || item.action === 'archive_planning')
+        ) {
+          return false;
+        }
+        return true;
+      }
     );
+  }, [plan, taskMap]);
+
+  const safeDuplicatePairs = useMemo(() => {
+    if (!plan?.duplicatePairs) return [];
+    return plan.duplicatePairs.filter((pair) => {
+      const a = taskMap.get(pair.taskIdA);
+      const b = taskMap.get(pair.taskIdB);
+      if (!a || !b) return false;
+      if (a.completed || b.completed || a.isRecurrenceHistory || b.isRecurrenceHistory) return false;
+      if (a.recurrenceSeriesId && b.recurrenceSeriesId && a.recurrenceSeriesId === b.recurrenceSeriesId) {
+        return false;
+      }
+      return true;
+    });
   }, [plan, taskMap]);
 
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -382,14 +407,14 @@ export const JevOrganizeConfirmModal: React.FC<JevOrganizeConfirmModalProps> = (
                     )}
 
                     {/* 3. Semantic Duplicate Pairs Alert */}
-                    {plan.duplicatePairs.length > 0 && (
+                    {safeDuplicatePairs.length > 0 && (
                       <div className="p-3 rounded-xl bg-amber-500/10 border-[0.5px] border-amber-500/25 space-y-2">
                         <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[var(--accent-amber)]">
                           <Copy className="w-3.5 h-3.5 shrink-0" strokeWidth={1.7} />
-                          <span>发现疑似语义重复 ({plan.duplicatePairs.length} 组)</span>
+                          <span>发现疑似语义重复 ({safeDuplicatePairs.length} 组)</span>
                         </div>
                         <div className="space-y-1.5">
-                          {plan.duplicatePairs.map((pair, idx) => {
+                          {safeDuplicatePairs.map((pair, idx) => {
                             const titleA = taskMap.get(pair.taskIdA)?.title || pair.taskIdA;
                             const titleB = taskMap.get(pair.taskIdB)?.title || pair.taskIdB;
                             return (

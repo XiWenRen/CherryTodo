@@ -85,6 +85,10 @@ export interface OrganizeTaskInput {
   updatedAt?: number | string;
   completed?: boolean;
   recurrence?: any;
+  isRecurrenceHistory?: boolean;
+  recurrenceSeriesId?: string;
+  recurrenceOccurrence?: number;
+  recurrenceStatus?: 'completed' | 'missed' | 'skipped';
 }
 
 export interface OrganizeActionItem {
