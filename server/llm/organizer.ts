@@ -248,7 +248,8 @@ function buildOrganizePrompt(tasks: OrganizeTaskInput[], now: Date, tzOffset: nu
     const lastActive = Math.max(toEpochMs(t.updatedAt), toEpochMs(t.createdAt));
     const ageDays = lastActive > 0 ? Math.max(0, Math.floor((nowMs - lastActive) / DAY_MS)) : 0;
     const tagsPart = Array.isArray(t.tags) && t.tags.length > 0 ? ` #${t.tags.slice(0, 2).join('#')}` : '';
-    const recPart = t.recurrence ? ' [循环任务]' : '';
+    const recLabel = t.recurrence?.label ? `:${t.recurrence.label}` : '';
+    const recPart = t.recurrence ? ` [循环任务${recLabel}]` : '';
 
     return `[${t.id}] ${t.title} | 分类:${t.category} | 期限:${dueInfo} | 停滞:${ageDays}天${recPart}${tagsPart}`;
   });
@@ -259,10 +260,10 @@ function buildOrganizePrompt(tasks: OrganizeTaskInput[], now: Date, tzOffset: nu
 整理规则:
 1. promote_today: 已到今日执行窗口(如今日到期或紧急)但当前在「近期完成/规划待办」的任务 -> 提级到今日「即刻完成」，填 targetDate="${todayStr}" 和合适 preferredPeriod(如 afternoon/evening/end_of_day)。
 2. reschedule: 已逾期但仍有实际价值的任务 -> 给出合理未来 targetDate(YYYY-MM-DD) 与 preferredPeriod(morning/afternoon/evening/end_of_day)，务必错峰分散在今天后续/明天/后天，严禁把所有逾期任务堆在同一时刻！
-3. archive_planning: 超过7天未推进、暂无明确期限或当前无紧迫性的任务 -> 归档至「规划待办」。
-4. suggest_cleanup: 已彻底过时效、明显无意义测试废话或低价值废弃任务 -> 建议清理。
+3. archive_planning: 超过7天未推进、暂无明确期限或当前无紧迫性的非循环任务 -> 归档至「规划待办」。注意：标有 [循环任务] 的周期性事项严禁建议 archive_planning！
+4. suggest_cleanup: 已彻底过时效、明显无意义测试废话或低价值废弃任务 -> 建议清理。注意：标有 [循环任务] 的活跃周期任务严禁建议清理(suggest_cleanup)！
 5. 正常推进中的任务无需列入 actions（或省略）。
-6. duplicatePairs: 找出语义高度重复的任务对，填入 {taskIdA, taskIdB, reason}。
+6. duplicatePairs: 找出语义高度重复的「非循环」待办任务对，填入 {taskIdA, taskIdB, reason}。严禁把同一循环任务的不同期数/历史完成记录、或不同周期/不同截止日期的 [循环任务] 判定为重复任务！
 7. adviceSummary: 输出1-2句简洁实用的中文整理建议(<=100字)。
 
 输出严格 JSON:
@@ -313,10 +314,15 @@ function postProcessModelPlan(
     const taskId = typeof item?.taskId === 'string' ? item.taskId.trim() : '';
     if (!taskId || seenTaskIds.has(taskId)) continue;
     const task = taskMap.get(taskId);
-    if (!task) continue;
+    if (!task || task.completed || task.isRecurrenceHistory) continue;
 
     const action = item?.action as OrganizeActionType;
     if (!VALID_ACTIONS.has(action) || action === 'keep') continue;
+
+    const isActiveRecurring = Boolean(task.recurrence && !task.recurrence.paused);
+    if (isActiveRecurring && (action === 'suggest_cleanup' || action === 'archive_planning')) {
+      continue;
+    }
 
     seenTaskIds.add(taskId);
     const reason = (typeof item?.reason === 'string' && item.reason.trim())
@@ -435,7 +441,11 @@ function postProcessModelPlan(
   for (const pair of rawPairs) {
     const a = typeof pair?.taskIdA === 'string' ? pair.taskIdA.trim() : '';
     const b = typeof pair?.taskIdB === 'string' ? pair.taskIdB.trim() : '';
-    if (!a || !b || a === b || !taskMap.has(a) || !taskMap.has(b)) continue;
+    if (!a || !b || a === b) continue;
+    const taskA = taskMap.get(a);
+    const taskB = taskMap.get(b);
+    if (!taskA || !taskB) continue;
+    if (shouldSkipDuplicatePair(taskA, taskB)) continue;
     const key = a < b ? `${a}::${b}` : `${b}::${a}`;
     if (seenPairs.has(key)) continue;
     seenPairs.add(key);
@@ -483,6 +493,25 @@ function buildSummaryText(
   if (duplicatePairs.length > 0) parts.push(`发现重复 ${duplicatePairs.length} 组`);
 
   return `本次整理建议：${parts.join('，')}。确认后可一键应用以保持日程清晰。`;
+}
+
+function shouldSkipDuplicatePair(a: OrganizeTaskInput, b: OrganizeTaskInput): boolean {
+  if (a.completed || b.completed || a.isRecurrenceHistory || b.isRecurrenceHistory) {
+    return true;
+  }
+  if (a.recurrenceSeriesId && b.recurrenceSeriesId && a.recurrenceSeriesId === b.recurrenceSeriesId) {
+    return true;
+  }
+  // Do not flag two recurring instances with different schedules/occurrences as duplicates
+  if (a.recurrence && b.recurrence) {
+    if (a.dueTimestamp && b.dueTimestamp && a.dueTimestamp !== b.dueTimestamp) {
+      return true;
+    }
+    if (a.dueDate && b.dueDate && a.dueDate !== b.dueDate) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function normalizeTitleForDedup(title: string): string {
@@ -638,6 +667,7 @@ function buildLocalFallbackOrganizePlan(
   // 4. Deterministic duplicate detection
   const duplicatePairs: OrganizeDuplicatePair[] = [];
   const normalizedList = incomplete.map(t => ({
+    task: t,
     id: t.id,
     norm: normalizeTitleForDedup(t.title)
   }));
@@ -649,6 +679,7 @@ function buildLocalFallbackOrganizePlan(
     for (let j = i + 1; j < normalizedList.length; j++) {
       const b = normalizedList[j];
       if (b.norm.length < 3) continue;
+      if (shouldSkipDuplicatePair(a.task, b.task)) continue;
       const isExact = a.norm === b.norm;
       const isStrongContainment =
         Math.min(a.norm.length, b.norm.length) >= 5 &&
@@ -693,7 +724,7 @@ export async function generateAiOrganizePlan(
     : new Date();
 
   const incomplete = (Array.isArray(tasks) ? tasks : []).filter(
-    t => t && typeof t.id === 'string' && t.id.trim() && !t.completed
+    t => t && typeof t.id === 'string' && t.id.trim() && !t.completed && !t.isRecurrenceHistory
   );
 
   if (incomplete.length === 0) {

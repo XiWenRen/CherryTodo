@@ -1120,8 +1120,13 @@ export async function requestAiOrganizePlan(
     '';
 
   const tzOffset = getLocalTzOffsetMinutes();
+  // Exclude completed tasks and recurring history records (completed/missed/skipped)
+  // so they are never treated as active duplicates or cleanup candidates.
+  const activeTasksForOrganize = tasks.filter(
+    t => !t.completed && !t.isRecurrenceHistory
+  );
   const payload = {
-    tasks: tasks.map(t => ({
+    tasks: activeTasksForOrganize.map(t => ({
       id: t.id,
       title: t.title,
       category: t.category,
@@ -1133,7 +1138,11 @@ export async function requestAiOrganizePlan(
       createdAt: t.createdAt,
       updatedAt: t.updatedAt,
       completed: t.completed,
-      recurrence: t.recurrence
+      recurrence: t.recurrence,
+      isRecurrenceHistory: t.isRecurrenceHistory,
+      recurrenceSeriesId: t.recurrenceSeriesId,
+      recurrenceOccurrence: t.recurrenceOccurrence,
+      recurrenceStatus: t.recurrenceStatus
     })),
     provider: options?.provider,
     geminiApiKey: options?.geminiApiKey || undefined,
