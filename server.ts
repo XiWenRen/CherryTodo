@@ -8,6 +8,7 @@ import { handleAuthRequest } from "./server/controllers/authController.js";
 import { handleTasksRequest } from "./server/controllers/tasksController.js";
 import { handleOperationLogsRequest } from "./server/controllers/operationLogsController.js";
 import { handlePokemonStateRequest } from "./server/controllers/pokemonStateController.js";
+import { handleOpenTasksRequest, handleOpenTokensRequest } from "./server/controllers/openApiController.js";
 import { 
   handleJevEvaluate, 
   handleJevOrganize,
@@ -41,6 +42,10 @@ async function startServer() {
 
   // Cloud Pokémon Unlock & Progression Persistence API
   app.all("/api/pokemon-state", handlePokemonStateRequest);
+
+  // External Open API (Tasks & Companion Status + Personal API Key Management)
+  app.all("/api/open/tasks", handleOpenTasksRequest);
+  app.all("/api/open/tokens", handleOpenTokensRequest);
 
   // Jev Task Evaluation Endpoint
   app.post("/api/jev/evaluate", handleJevEvaluate);
