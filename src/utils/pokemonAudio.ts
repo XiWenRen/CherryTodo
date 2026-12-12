@@ -82,9 +82,9 @@ const POKEMON_AUDIO_MAP: Record<number, LocalizedPokemonAudioEntry> = {
     },
   },
   25: {
-    // 皮卡丘点击/喂食统一使用欢快纯正的 "Pika!"（非 "Pikachu!"）
+    // 皮卡丘点击/喂食使用《去皮》搭档皮卡丘原声 "Pika-Pika!"
     default: {
-      feed: '/assets/audio/pokemon/25-feed.mp3?v=3',
+      feed: '/assets/audio/pokemon/25-feed.mp3?v=4',
       skill: '/assets/audio/pokemon/25-skill.mp3',
     },
   },
