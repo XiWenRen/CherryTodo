@@ -290,15 +290,22 @@ function createStandardPokemonAnimationPack(dexId: number): PokemonAnimationPack
   };
 }
 
-const POKEMON_ANIMATION_PACKS = {
+export const POKEMON_ANIMATION_PACKS: Record<number, PokemonAnimationPack> = {
   25: createStandardPokemonAnimationPack(25),
+  26: createStandardPokemonAnimationPack(26),
   1: createStandardPokemonAnimationPack(1),
+  2: createStandardPokemonAnimationPack(2),
+  3: createStandardPokemonAnimationPack(3),
   4: createStandardPokemonAnimationPack(4),
+  5: createStandardPokemonAnimationPack(5),
+  6: createStandardPokemonAnimationPack(6),
   7: createStandardPokemonAnimationPack(7),
+  8: createStandardPokemonAnimationPack(8),
+  9: createStandardPokemonAnimationPack(9),
   133: createStandardPokemonAnimationPack(133),
   54: createStandardPokemonAnimationPack(54),
   175: createStandardPokemonAnimationPack(175),
-} as const;
+};
 
 function selectSequenceKey(
   activityState: CompanionActivityState,
@@ -360,7 +367,7 @@ interface OfficialPokemonConfig {
   animationPack?: PokemonAnimationPack;
 }
 
-const OfficialPokemonPet: React.FC<PokemonPetProps & OfficialPokemonConfig> = ({
+export const OfficialPokemonPet: React.FC<PokemonPetProps & OfficialPokemonConfig> = ({
   dexId,
   name,
   accentColor,

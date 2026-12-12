@@ -74,7 +74,9 @@ import { TaskSnapshotModal } from './components/TaskSnapshotModal';
 import { ShortcutPluginModal } from './components/ShortcutPluginModal';
 import { SettingsModal, SettingsTab } from './components/SettingsModal';
 import { StarterPickerModal } from './components/StarterPickerModal';
+import { PokemonEvolutionModal } from './components/PokemonEvolutionModal';
 import { pokemonUnlockService, type RarityTierSpec } from './plugins/skins/pokemonUnlock';
+import { pokemonProgressionService, type XpAwardResult } from './plugins/skins/pokemonProgression';
 import { AuthModal } from './components/AuthModal';
 import { CategoryDrawer } from './components/CategoryDrawer';
 import { TaskGestureOverlay, GestureData, GestureActionType } from './components/TaskGestureOverlay';
@@ -239,6 +241,57 @@ export default function App() {
   const [isBatchSplitModalOpen, setIsBatchSplitModalOpen] = useState(false);
   const [batchSplitInitialText, setBatchSplitInitialText] = useState('');
 
+  // Toast feedback with optional inline action button
+  interface ToastInfo {
+    message: string;
+    actionText?: string;
+    onAction?: () => void;
+  }
+  const [toastInfo, setToastInfo] = useState<ToastInfo | null>(null);
+  const showToast = useCallback((msg: string, actionText?: string, onAction?: () => void, duration = 2400) => {
+    setToastInfo({ message: msg, actionText, onAction });
+    setTimeout(() => {
+      setToastInfo(current => (current?.message === msg ? null : current));
+    }, duration);
+  }, []);
+
+  const { activeSkin, isActiveSkinUnlocked } = useActiveSkin();
+  const [settingsInitialTab, setSettingsInitialTab] = useState<SettingsTab>('ai');
+  const [isStarterPickerOpen, setIsStarterPickerOpen] = useState<boolean>(false);
+  const [evolutionModalThemeId, setEvolutionModalThemeId] = useState<string | null>(null);
+  const openCompanionLibrary = useCallback(() => {
+    setSettingsInitialTab('companion');
+    setIsSettingsModalOpen(true);
+  }, [setIsSettingsModalOpen]);
+  const handleXpFeedback = useCallback((xpResult: XpAwardResult | null) => {
+    if (!xpResult) return;
+    if (xpResult.evolutionReady && xpResult.nextStage) {
+      setEvolutionModalThemeId((prev) => prev ?? xpResult.themeId);
+      showToast(
+        `✨ ${xpResult.stage.name} 升至 Lv.${xpResult.newLevel}，可以进化为「${xpResult.nextStage.name}」了！`,
+        '去进化',
+        () => setEvolutionModalThemeId(xpResult.themeId),
+        4500
+      );
+      return;
+    }
+    if (xpResult.leveledUp) {
+      showToast(
+        `🎉 ${xpResult.stage.name} 升至 Lv.${xpResult.newLevel}！（+${xpResult.xpGained} XP · 技能「${xpResult.skill.name}」）`,
+        undefined,
+        undefined,
+        3200
+      );
+      return;
+    }
+    showToast(
+      `${xpResult.stage.name} +${xpResult.xpGained} XP (${xpResult.summary})`,
+      undefined,
+      undefined,
+      2200
+    );
+  }, [showToast]);
+
   const handleCherryClockComplete = useCallback((taskId: string, durationMinutes: number) => {
     const now = Date.now();
     const newSubtask: CherrySubtask = {
@@ -267,6 +320,11 @@ export default function App() {
       return updated;
     });
 
+    const linkedTask = tasks.find(t => t.id === taskId);
+    const xpResult = isActiveSkinUnlocked
+      ? pokemonProgressionService.awardFocusXp(activeSkin.id, durationMinutes, linkedTask)
+      : null;
+
     const { newlyReachedTiers } = pokemonUnlockService.recordFocusCompletion();
     if (newlyReachedTiers.length > 0) {
       const topTier = newlyReachedTiers[newlyReachedTiers.length - 1];
@@ -278,30 +336,10 @@ export default function App() {
           setIsSettingsModalOpen(true);
         }
       });
+    } else if (xpResult) {
+      handleXpFeedback(xpResult);
     }
-  }, []);
-
-  // Toast feedback with optional inline action button
-  interface ToastInfo {
-    message: string;
-    actionText?: string;
-    onAction?: () => void;
-  }
-  const [toastInfo, setToastInfo] = useState<ToastInfo | null>(null);
-  const showToast = useCallback((msg: string, actionText?: string, onAction?: () => void, duration = 2400) => {
-    setToastInfo({ message: msg, actionText, onAction });
-    setTimeout(() => {
-      setToastInfo(current => (current?.message === msg ? null : current));
-    }, duration);
-  }, []);
-
-  const { activeSkin, isActiveSkinUnlocked } = useActiveSkin();
-  const [settingsInitialTab, setSettingsInitialTab] = useState<SettingsTab>('ai');
-  const [isStarterPickerOpen, setIsStarterPickerOpen] = useState<boolean>(false);
-  const openCompanionLibrary = useCallback(() => {
-    setSettingsInitialTab('companion');
-    setIsSettingsModalOpen(true);
-  }, [setIsSettingsModalOpen]);
+  }, [tasks, isActiveSkinUnlocked, activeSkin.id, handleXpFeedback]);
   const notifyUnlockedTierReached = useCallback((tiers: RarityTierSpec[]) => {
     if (tiers.length === 0) return;
     const topTier = tiers[tiers.length - 1];
@@ -999,8 +1037,17 @@ export default function App() {
       );
 
       const { newlyReachedTiers } = pokemonUnlockService.recordTaskCompletion(id, true);
+      const xpResult = isActiveSkinUnlocked
+        ? pokemonProgressionService.awardTaskXp(
+            activeSkin.id,
+            target,
+            `${id}_occ_${target.recurrenceOccurrence ?? 0}`
+          )
+        : null;
       if (newlyReachedTiers.length > 0) {
         notifyUnlockedTierReached(newlyReachedTiers);
+      } else if (xpResult) {
+        handleXpFeedback(xpResult);
       }
 
       setTasks(prev => {
@@ -1039,8 +1086,14 @@ export default function App() {
       [taskToSnapshot({ ...target, completed: nextCompleted }, nextCompleted ? '标记完成' : '恢复待办')]
     );
     const { newlyReachedTiers } = pokemonUnlockService.recordTaskCompletion(id, nextCompleted);
+    const xpResult =
+      nextCompleted && isActiveSkinUnlocked
+        ? pokemonProgressionService.awardTaskXp(activeSkin.id, target)
+        : null;
     if (newlyReachedTiers.length > 0) {
       notifyUnlockedTierReached(newlyReachedTiers);
+    } else if (xpResult) {
+      handleXpFeedback(xpResult);
     }
 
     setTasks(prev =>
@@ -1569,6 +1622,7 @@ export default function App() {
         dexId,
         petName,
         skillName,
+        skillKey: activeSkin.skillKey,
         accentColor,
         origin,
         target,
@@ -1747,11 +1801,18 @@ export default function App() {
       return updated;
     });
 
-    const newlyCompletedIds = selectedList.filter(t => !t.completed).map(t => t.id);
+    const newlyCompletedTasks = selectedList.filter(t => !t.completed);
+    const newlyCompletedIds = newlyCompletedTasks.map(t => t.id);
     const { newlyReachedTiers } = pokemonUnlockService.recordBatchTaskCompletions(newlyCompletedIds);
+    const xpResult =
+      isActiveSkinUnlocked && newlyCompletedTasks.length > 0
+        ? pokemonProgressionService.awardBatchTaskXp(activeSkin.id, newlyCompletedTasks)
+        : null;
 
     if (newlyReachedTiers.length > 0) {
       notifyUnlockedTierReached(newlyReachedTiers);
+    } else if (xpResult) {
+      handleXpFeedback(xpResult);
     } else {
       showToast(`已批量完成 ${count} 项待办，浮窗伴侣已接收投喂`);
     }
@@ -2256,6 +2317,7 @@ export default function App() {
         onPreviewSkillAttack={triggerSkillShowcase}
         onOpenStarterPicker={() => setIsStarterPickerOpen(true)}
         onOpenCompanionLibrary={openCompanionLibrary}
+        onOpenEvolutionModal={(themeId) => setEvolutionModalThemeId(themeId)}
       />
 
       {/* 宝可梦清理任务溢出技能攻击特效层 */}
@@ -2384,7 +2446,25 @@ export default function App() {
         onOpenApiKeyUsage={() => setIsApiKeyUsageModalOpen(true)}
         initialTab={settingsInitialTab}
         onOpenStarterPicker={() => setIsStarterPickerOpen(true)}
+        onOpenEvolutionModal={(themeId) => setEvolutionModalThemeId(themeId)}
         onShowToast={(msg) => showToast(msg)}
+      />
+
+      {/* Pokémon Evolution Ceremony Modal */}
+      <PokemonEvolutionModal
+        isOpen={!!evolutionModalThemeId}
+        themeId={evolutionModalThemeId}
+        onClose={() => setEvolutionModalThemeId(null)}
+        onEvolved={(res) => {
+          if (res.ok && res.toStage) {
+            showToast(
+              `✨ 进化成功！${res.fromStage?.name} 已进化为「${res.toStage.name}」，领悟技能「${res.toSkill?.name}」！`,
+              undefined,
+              undefined,
+              4200
+            );
+          }
+        }}
       />
 
       {/* First-Entry Starter Pokemon Picker Modal */}

@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { AuthUser, getStoredUser, clearStoredAuth, checkCurrentUser } from '../utils/auth';
 import { checkAndFetchCloudTasks, batchSyncTasksToCloud } from '../utils/cloudSync';
 import { fetchOperationLogsFromCloud, saveOperationLogs } from '../utils/operationLog';
+import { initPokemonCloudAutoSync, syncPokemonStateWithCloud } from '../utils/pokemonCloudSync';
 import { TaskItem } from '../types';
 
 export interface CloudStatus {
@@ -75,6 +76,7 @@ export function useAuthSession(
 
   // Verify auth session once on mount & fetch user tasks
   useEffect(() => {
+    initPokemonCloudAutoSync();
     let isMounted = true;
     checkCurrentUser().then(user => {
       if (!isMounted) return;
@@ -86,6 +88,7 @@ export function useAuthSession(
         return user;
       });
       refreshTasksFromCloud(user);
+      syncPokemonStateWithCloud(user?.id ?? null).catch(() => {});
     });
     return () => {
       isMounted = false;
@@ -121,6 +124,7 @@ export function useAuthSession(
       }
     }
     await refreshTasksFromCloud(user);
+    await syncPokemonStateWithCloud(user.id).catch(() => {});
     // Warm up user's cloud operation logs into local cache
     fetchOperationLogsFromCloud().then(res => {
       if (res.configured && res.authenticated && res.logs.length > 0) {
@@ -134,6 +138,7 @@ export function useAuthSession(
     setCurrentUser(null);
     setTasks(initialTasks);
     setCloudStatus(prev => ({ ...prev, isAuthenticated: false }));
+    syncPokemonStateWithCloud(null).catch(() => {});
   }, [setTasks]);
 
   return {

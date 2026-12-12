@@ -47,6 +47,14 @@ export interface DBOperationLog {
   taskSnapshots: any[];
 }
 
+export interface DBPokemonState {
+  userId: string;
+  activeThemeId: string;
+  unlockState: Record<string, any>;
+  progressionState: Record<string, any>;
+  updatedAt: number;
+}
+
 function getDatabaseUrl(): string | null {
   return process.env.POSTGRES_URL || process.env.DATABASE_URL || null;
 }
@@ -135,6 +143,17 @@ export async function ensureTables(sql: any) {
     `;
     await sql`
       CREATE INDEX IF NOT EXISTS idx_jev_operation_logs_timestamp ON jev_operation_logs(timestamp DESC);
+    `;
+
+    // 4. Pokémon companion unlock & progression state scoped to user_id
+    await sql`
+      CREATE TABLE IF NOT EXISTS jev_pokemon_state (
+        user_id VARCHAR(128) PRIMARY KEY,
+        active_theme_id VARCHAR(128) DEFAULT 'poke-pikachu',
+        unlock_state JSONB NOT NULL DEFAULT '{}'::jsonb,
+        progression_state JSONB NOT NULL DEFAULT '{}'::jsonb,
+        updated_at BIGINT NOT NULL
+      );
     `;
 
     tableInitialized = true;
@@ -456,6 +475,60 @@ export async function clearOperationLogsFromDB(userId: string): Promise<boolean>
     DELETE FROM jev_operation_logs 
     WHERE user_id = ${userId};
   `;
+  return true;
+}
+
+export async function fetchPokemonStateFromDB(userId: string): Promise<DBPokemonState | null> {
+  const sql = getSqlClient();
+  if (!sql) return null;
+
+  await ensureTables(sql);
+
+  const rows = await sql`
+    SELECT user_id, active_theme_id, unlock_state, progression_state, updated_at
+    FROM jev_pokemon_state
+    WHERE user_id = ${userId}
+    LIMIT 1;
+  `;
+  if (!rows || rows.length === 0) return null;
+
+  const r = rows[0];
+  return {
+    userId: r.user_id,
+    activeThemeId: r.active_theme_id || 'poke-pikachu',
+    unlockState: r.unlock_state && typeof r.unlock_state === 'object' ? r.unlock_state : {},
+    progressionState: r.progression_state && typeof r.progression_state === 'object' ? r.progression_state : {},
+    updatedAt: Number(r.updated_at || 0),
+  };
+}
+
+export async function upsertPokemonStateToDB(
+  state: Omit<DBPokemonState, 'userId'>,
+  userId: string
+): Promise<boolean> {
+  const sql = getSqlClient();
+  if (!sql) return false;
+
+  await ensureTables(sql);
+
+  const activeThemeId = state.activeThemeId || 'poke-pikachu';
+  const unlockJson = JSON.stringify(state.unlockState || {});
+  const progressionJson = JSON.stringify(state.progressionState || {});
+  const updatedAt = Number(state.updatedAt) || Date.now();
+
+  await sql`
+    INSERT INTO jev_pokemon_state (
+      user_id, active_theme_id, unlock_state, progression_state, updated_at
+    ) VALUES (
+      ${userId}, ${activeThemeId}, ${unlockJson}::jsonb, ${progressionJson}::jsonb, ${updatedAt}
+    )
+    ON CONFLICT (user_id) DO UPDATE SET
+      active_theme_id = EXCLUDED.active_theme_id,
+      unlock_state = EXCLUDED.unlock_state,
+      progression_state = EXCLUDED.progression_state,
+      updated_at = EXCLUDED.updated_at;
+  `;
+
   return true;
 }
 

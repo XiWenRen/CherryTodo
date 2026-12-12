@@ -77,6 +77,10 @@ export interface ICompanionTheme {
   accentColor?: string;
   dexId?: number;
   skillName?: string;
+  skillKey?: string;
+  level?: number;
+  stageIndex?: number;
+  canEvolve?: boolean;
   rarityTier?: 'starter' | 'common' | 'pseudo_legendary' | 'sub_legendary' | 'legendary';
   comingSoon?: boolean;
   styleTag?: 'pokemon' | 'lottie' | 'vector' | 'mecha'; // 风格标签：2D 宝可梦 / 开源手绘 / 极简矢量 / 赛博未来

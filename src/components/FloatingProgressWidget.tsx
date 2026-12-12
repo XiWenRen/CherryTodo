@@ -5,6 +5,7 @@ import { TaskItem } from '../types';
 import { OrganizeOptions } from './JevOrganizeConfirmModal';
 import { useActiveSkin } from '../plugins/skins/SkinRegistry';
 import { usePokemonUnlock, POKEMON_RARITY_TIERS } from '../plugins/skins/pokemonUnlock';
+import { usePokemonProgress } from '../plugins/skins/pokemonProgression';
 import { playPokemonDefaultCry, preloadPokemonAudio } from '../utils/pokemonAudio';
 import { CompanionRenderProps, CompanionActivityState, CompanionActionPreset } from '../plugins/skins/types';
 import { CherryIcon } from './CherryIcon';
@@ -26,6 +27,7 @@ interface FloatingProgressWidgetProps {
   onPreviewSkillAttack?: () => void;
   onOpenStarterPicker?: () => void;
   onOpenCompanionLibrary?: () => void;
+  onOpenEvolutionModal?: (themeId: string) => void;
 }
 
 export const FloatingProgressWidget: React.FC<FloatingProgressWidgetProps> = ({
@@ -42,10 +44,12 @@ export const FloatingProgressWidget: React.FC<FloatingProgressWidgetProps> = ({
   externalActionTrigger = null,
   onPreviewSkillAttack: _onPreviewSkillAttack,
   onOpenStarterPicker,
-  onOpenCompanionLibrary: _onOpenCompanionLibrary
+  onOpenCompanionLibrary: _onOpenCompanionLibrary,
+  onOpenEvolutionModal
 }) => {
   const { activeSkin, allSkins, isActiveSkinUnlocked } = useActiveSkin();
   const { state: unlockState, isUnlocked: isThemeUnlocked } = usePokemonUnlock();
+  const pokemonProgress = usePokemonProgress(activeSkin.id);
   const CompanionWidget = activeSkin.CompanionWidget;
 
   // 预加载当前宝可梦的默认语音与技能语音，避免首次点击延迟
@@ -758,6 +762,56 @@ const CuteCompanionThought: React.FC<{ mood: 'wait' | 'magnet' | 'fed'; dexId?: 
                   </button>
                 )}
               </div>
+
+              {isActiveSkinUnlocked && pokemonProgress && (
+                <div className="mt-2.5 pt-2 border-t border-[var(--border-hairline)] space-y-1.5">
+                  <div className="flex items-center justify-between gap-2 text-[10.5px]">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span
+                        className="px-1.5 py-0.5 rounded font-mono font-semibold shrink-0"
+                        style={{
+                          backgroundColor: `${pokemonProgress.stage.accentColor}1f`,
+                          color: pokemonProgress.stage.accentColor,
+                        }}
+                      >
+                        Lv.{pokemonProgress.record.level}
+                      </span>
+                      <span className="font-semibold text-[var(--text-main)] truncate">
+                        {pokemonProgress.stage.name}
+                      </span>
+                      <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-[var(--chip-bg)] border border-[var(--border-hairline)] text-[var(--text-sub)] truncate">
+                        {pokemonProgress.skill.name}
+                      </span>
+                    </div>
+                    <span className="text-[10px] font-mono text-[var(--text-faint)] tabular-nums shrink-0">
+                      {pokemonProgress.record.xp}/{pokemonProgress.xpToNext}
+                    </span>
+                  </div>
+                  <div className="w-full h-1.5 rounded-full bg-[var(--chip-bg)] overflow-hidden">
+                    <div
+                      className="h-full rounded-full transition-all duration-300"
+                      style={{
+                        width: `${Math.round(pokemonProgress.xpRatio * 100)}%`,
+                        backgroundColor: pokemonProgress.stage.accentColor,
+                      }}
+                    />
+                  </div>
+                  {pokemonProgress.canEvolve && pokemonProgress.nextStage && onOpenEvolutionModal && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsPopoverOpen(false);
+                        onOpenEvolutionModal(activeSkin.id);
+                      }}
+                      className="w-full mt-1 inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-xl text-[11px] font-semibold text-white shadow-sm transition-all active:scale-95 cursor-pointer animate-pulse"
+                      style={{ backgroundColor: pokemonProgress.nextStage.accentColor }}
+                    >
+                      <Sparkles className="w-3 h-3" />
+                      <span>✨ 进化就绪 · 点击进化为 {pokemonProgress.nextStage.name}</span>
+                    </button>
+                  )}
+                </div>
+              )}
 
               {!isActiveSkinUnlocked && unlockState.initialFreeChance > 0 && (
                 <div className="mt-2.5 pt-2 border-t border-[var(--border-hairline)] flex flex-col gap-1.5">
