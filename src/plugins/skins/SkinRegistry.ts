@@ -321,12 +321,23 @@ const getUnlockSnapshot = () => pokemonUnlockService.getVersion();
 const subscribeProgression = (listener: () => void) => pokemonProgressionService.subscribe(listener);
 const getProgressionSnapshot = () => pokemonProgressionService.getVersion();
 
+const resolvedThemeCache = new Map<
+  string,
+  { baseTheme: ICompanionTheme; progressionVersion: number; resolved: ICompanionTheme }
+>();
+
 function resolveCompanionTheme(theme: ICompanionTheme): ICompanionTheme {
   if (theme.styleTag !== 'pokemon' || theme.comingSoon) return theme;
-  const resolved = pokemonProgressionService.getResolvedState(theme.id);
-  if (!resolved) return theme;
-  const { record, stage, skill, canEvolve } = resolved;
-  return {
+  const progVer = pokemonProgressionService.getVersion();
+  const cached = resolvedThemeCache.get(theme.id);
+  if (cached && cached.baseTheme === theme && cached.progressionVersion === progVer) {
+    return cached.resolved;
+  }
+
+  const resolvedState = pokemonProgressionService.getResolvedState(theme.id);
+  if (!resolvedState) return theme;
+  const { record, stage, skill, canEvolve } = resolvedState;
+  const resolved: ICompanionTheme = {
     ...theme,
     dexId: stage.dexId,
     name: stage.name,
@@ -346,6 +357,12 @@ function resolveCompanionTheme(theme: ICompanionTheme): ICompanionTheme {
         }
       : undefined,
   };
+  resolvedThemeCache.set(theme.id, {
+    baseTheme: theme,
+    progressionVersion: progVer,
+    resolved,
+  });
+  return resolved;
 }
 
 /**

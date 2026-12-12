@@ -55,9 +55,11 @@ export const TaskGestureOverlay: React.FC<TaskGestureOverlayProps> = ({
 }) => {
   const { activeSkin, isActiveSkinUnlocked } = useActiveSkin();
   const activeDexIdRef = useRef<number | undefined>(isActiveSkinUnlocked ? activeSkin.dexId : undefined);
+  const mouthAnchorRef = useRef(activeSkin.anatomy?.mouthAnchor);
   useEffect(() => {
     activeDexIdRef.current = isActiveSkinUnlocked ? activeSkin.dexId : undefined;
-  }, [isActiveSkinUnlocked, activeSkin.dexId]);
+    mouthAnchorRef.current = activeSkin.anatomy?.mouthAnchor;
+  }, [isActiveSkinUnlocked, activeSkin.dexId, activeSkin.anatomy?.mouthAnchor]);
 
   const [cherryPos, setCherryPos] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [isMorphedToCherry, setIsMorphedToCherry] = useState(false);
@@ -209,8 +211,8 @@ export const TaskGestureOverlay: React.FC<TaskGestureOverlayProps> = ({
       let meetY = window.innerHeight / 2;
 
       if (ballRect) {
-        const anchorXStr = activeSkin.anatomy?.mouthAnchor?.left || '50%';
-        const anchorYStr = activeSkin.anatomy?.mouthAnchor?.top || '50%';
+        const anchorXStr = mouthAnchorRef.current?.left || '50%';
+        const anchorYStr = mouthAnchorRef.current?.top || '50%';
         const anchorX = parseFloat(anchorXStr) / 100;
         const anchorY = parseFloat(anchorYStr) / 100;
         meetX = ballRect.left + ballRect.width * anchorX;
@@ -358,7 +360,7 @@ export const TaskGestureOverlay: React.FC<TaskGestureOverlayProps> = ({
       window.removeEventListener('touchend', handleTouchEndOrCancel, { capture: true });
       window.removeEventListener('touchcancel', handleTouchEndOrCancel, { capture: true });
     };
-  }, [gestureData?.task?.id, activeSkin]);
+  }, [gestureData?.task?.id]);
 
   if (!gestureData) return null;
   const { task, cardRect } = gestureData;
