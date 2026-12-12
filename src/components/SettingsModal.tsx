@@ -23,10 +23,12 @@ import {
   ExternalLink,
   Trash2,
   Compass,
-  Lock
+  Lock,
+  Copy,
+  Check
 } from 'lucide-react';
 import { AppSettings, AiProviderType, GeminiModelId } from '../types';
-import { AuthUser } from '../utils/auth';
+import { AuthUser, getAuthHeaders } from '../utils/auth';
 import { playCherryCompletionChime } from './CherryClockModal';
 import { useActiveSkin, companionRegistry } from '../plugins/skins/SkinRegistry';
 import {
@@ -140,6 +142,84 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   usePokemonProgression();
   const [isPreviewingReminder, setIsPreviewingReminder] = useState(false);
   const stopReminderPreviewRef = useRef<(() => void) | null>(null);
+
+  // 对外开放 API Key 管理
+  interface OpenApiTokenItem {
+    id: string;
+    name: string;
+    tokenPrefix: string;
+    createdAt: number;
+    lastUsedAt?: number;
+  }
+  const [openApiTokens, setOpenApiTokens] = useState<OpenApiTokenItem[]>([]);
+  const [isLoadingTokens, setIsLoadingTokens] = useState(false);
+  const [isCreatingToken, setIsCreatingToken] = useState(false);
+  const [newlyCreatedToken, setNewlyCreatedToken] = useState<string | null>(null);
+  const [copiedTokenKey, setCopiedTokenKey] = useState<'key' | 'curl' | null>(null);
+
+  const loadOpenApiTokens = useCallback(async () => {
+    if (!isCloudConfigured || !currentUser) return;
+    setIsLoadingTokens(true);
+    try {
+      const res = await fetch('/api/open/tokens', { headers: getAuthHeaders() });
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data.tokens)) {
+          setOpenApiTokens(data.tokens);
+        }
+      }
+    } catch {
+    } finally {
+      setIsLoadingTokens(false);
+    }
+  }, [isCloudConfigured, currentUser]);
+
+  useEffect(() => {
+    if (isOpen && activeTab === 'sync' && isCloudConfigured && currentUser) {
+      loadOpenApiTokens();
+    }
+    if (!isOpen) {
+      setNewlyCreatedToken(null);
+    }
+  }, [isOpen, activeTab, isCloudConfigured, currentUser, loadOpenApiTokens]);
+
+  const handleCreateOpenApiToken = async () => {
+    setIsCreatingToken(true);
+    try {
+      const res = await fetch('/api/open/tokens', {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ name: `Open API Key (${new Date().toLocaleDateString()})` }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.token) {
+          setNewlyCreatedToken(data.token);
+          loadOpenApiTokens();
+          onShowToast?.('已生成新的对外 API Key，请妥善保存');
+        }
+      }
+    } catch {
+      onShowToast?.('生成 API Key 失败');
+    } finally {
+      setIsCreatingToken(false);
+    }
+  };
+
+  const handleDeleteOpenApiToken = async (id: string) => {
+    try {
+      const res = await fetch(`/api/open/tokens?id=${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+        headers: getAuthHeaders(),
+      });
+      if (res.ok) {
+        setOpenApiTokens((prev) => prev.filter((t) => t.id !== id));
+        onShowToast?.('已吊销该 API Key');
+      }
+    } catch {
+      onShowToast?.('吊销失败');
+    }
+  };
 
   const stopReminderPreview = useCallback(() => {
     if (stopReminderPreviewRef.current) {
@@ -1470,6 +1550,115 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </div>
                 )}
               </div>
+
+              {/* 对外开放 API（只读待办接口） */}
+              {isCloudConfigured && currentUser && (
+                <div className="p-3 rounded-xl bg-[var(--chip-bg)] border border-[var(--chip-border)] space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <KeyRound className="w-3.5 h-3.5 text-sky-400" />
+                      <span className="font-semibold text-[var(--text-main)]">
+                        对外开放 API（只读待办接口）
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleCreateOpenApiToken}
+                      disabled={isCreatingToken}
+                      className="text-[11px] px-2.5 py-1 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 text-sky-400 border border-sky-500/30 font-medium flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      <Plus className="w-3 h-3" />
+                      <span>{isCreatingToken ? '生成中...' : '生成 API Key'}</span>
+                    </button>
+                  </div>
+
+                  <p className="text-[11px] text-[var(--text-sub)] leading-relaxed">
+                    供外部脚本、Agent 或桌面组件通过 HTTP GET 获取当前账号的待办统计、筛选列表与宝可梦伴侣状态。支持查询参数：
+                    <code className="mx-1 px-1 py-0.5 rounded bg-[var(--bg-input)] text-[10px] font-mono">status</code>
+                    <code className="mx-1 px-1 py-0.5 rounded bg-[var(--bg-input)] text-[10px] font-mono">category</code>
+                    <code className="mx-1 px-1 py-0.5 rounded bg-[var(--bg-input)] text-[10px] font-mono">tag</code>
+                    <code className="mx-1 px-1 py-0.5 rounded bg-[var(--bg-input)] text-[10px] font-mono">q</code>
+                    <code className="mx-1 px-1 py-0.5 rounded bg-[var(--bg-input)] text-[10px] font-mono">overdue</code>
+                    <code className="mx-1 px-1 py-0.5 rounded bg-[var(--bg-input)] text-[10px] font-mono">limit</code>
+                  </p>
+
+                  <div className="p-2 rounded-lg bg-[var(--bg-input)] border border-[var(--border-hairline)] text-[10.5px] font-mono text-[var(--text-main)] break-all select-all">
+                    GET {typeof window !== 'undefined' ? window.location.origin : ''}/api/open/tasks
+                  </div>
+
+                  {newlyCreatedToken && (
+                    <div className="p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 space-y-2">
+                      <div className="text-[10.5px] font-medium text-emerald-400">
+                        新 API Key 已生成（仅展示一次，请立即复制保存）：
+                      </div>
+                      <div className="p-1.5 rounded bg-[var(--bg-main)] border border-[var(--border-hairline)] text-[10.5px] font-mono text-[var(--text-main)] break-all select-all">
+                        {newlyCreatedToken}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard.writeText(newlyCreatedToken);
+                            setCopiedTokenKey('key');
+                            setTimeout(() => setCopiedTokenKey(null), 2000);
+                          }}
+                          className="px-2 py-1 rounded text-[10.5px] font-medium bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 flex items-center gap-1 cursor-pointer"
+                        >
+                          {copiedTokenKey === 'key' ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                          <span>{copiedTokenKey === 'key' ? '已复制 Key' : '复制 Key'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const origin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3000';
+                            const cmd = `curl -H "X-API-Key: ${newlyCreatedToken}" "${origin}/api/open/tasks?status=active"`;
+                            navigator.clipboard.writeText(cmd);
+                            setCopiedTokenKey('curl');
+                            setTimeout(() => setCopiedTokenKey(null), 2000);
+                          }}
+                          className="px-2 py-1 rounded text-[10.5px] font-medium bg-[var(--chip-hover)] text-[var(--text-main)] border border-[var(--border-hairline)] flex items-center gap-1 cursor-pointer"
+                        >
+                          {copiedTokenKey === 'curl' ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                          <span>{copiedTokenKey === 'curl' ? '已复制 curl' : '复制 curl 示例'}</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* 已有 Key 列表 */}
+                  <div className="space-y-1.5">
+                    {isLoadingTokens ? (
+                      <div className="text-[10.5px] text-[var(--text-faint)]">正在加载 API Key 列表...</div>
+                    ) : openApiTokens.length === 0 ? (
+                      <div className="text-[10.5px] text-[var(--text-faint)]">暂无已创建的 API Key</div>
+                    ) : (
+                      openApiTokens.map((tok) => (
+                        <div
+                          key={tok.id}
+                          className="px-2.5 py-1.5 rounded-lg bg-[var(--bg-card)] border border-[var(--border-hairline)] flex items-center justify-between gap-2 text-[10.5px]"
+                        >
+                          <div className="min-w-0">
+                            <div className="font-mono text-[var(--text-main)] truncate">
+                              {tok.tokenPrefix} <span className="font-sans text-[var(--text-sub)]">· {tok.name}</span>
+                            </div>
+                            <div className="text-[9.5px] text-[var(--text-faint)]">
+                              创建于 {new Date(tok.createdAt).toLocaleDateString()}
+                              {tok.lastUsedAt ? ` · 最近调用 ${new Date(tok.lastUsedAt).toLocaleString()}` : ' · 尚未使用'}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteOpenApiToken(tok.id)}
+                            className="px-2 py-0.5 rounded text-[10px] text-rose-400 hover:bg-rose-500/15 border border-rose-500/25 shrink-0 cursor-pointer"
+                          >
+                            吊销
+                          </button>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>

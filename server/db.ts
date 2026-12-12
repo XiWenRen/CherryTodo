@@ -55,6 +55,15 @@ export interface DBPokemonState {
   updatedAt: number;
 }
 
+export interface DBApiToken {
+  id: string;
+  userId: string;
+  name: string;
+  tokenPrefix: string;
+  createdAt: number;
+  lastUsedAt?: number;
+}
+
 function getDatabaseUrl(): string | null {
   return process.env.POSTGRES_URL || process.env.DATABASE_URL || null;
 }
@@ -154,6 +163,22 @@ export async function ensureTables(sql: any) {
         progression_state JSONB NOT NULL DEFAULT '{}'::jsonb,
         updated_at BIGINT NOT NULL
       );
+    `;
+
+    // 5. External Open API personal access tokens scoped to user_id
+    await sql`
+      CREATE TABLE IF NOT EXISTS jev_api_tokens (
+        id VARCHAR(128) PRIMARY KEY,
+        user_id VARCHAR(128) NOT NULL,
+        name VARCHAR(128) DEFAULT 'Default API Key',
+        token_hash TEXT UNIQUE NOT NULL,
+        token_prefix VARCHAR(32) NOT NULL,
+        created_at BIGINT NOT NULL,
+        last_used_at BIGINT
+      );
+    `;
+    await sql`
+      CREATE INDEX IF NOT EXISTS idx_jev_api_tokens_user_id ON jev_api_tokens(user_id);
     `;
 
     tableInitialized = true;
@@ -530,5 +555,122 @@ export async function upsertPokemonStateToDB(
   `;
 
   return true;
+}
+
+export async function createApiTokenInDB(
+  userId: string,
+  name: string,
+  tokenHash: string,
+  tokenPrefix: string
+): Promise<DBApiToken | null> {
+  const sql = getSqlClient();
+  if (!sql) return null;
+
+  await ensureTables(sql);
+
+  const id = `tok_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  const createdAt = Date.now();
+  const safeName = (name || 'Default API Key').trim().slice(0, 120) || 'Default API Key';
+
+  await sql`
+    INSERT INTO jev_api_tokens (id, user_id, name, token_hash, token_prefix, created_at)
+    VALUES (${id}, ${userId}, ${safeName}, ${tokenHash}, ${tokenPrefix}, ${createdAt});
+  `;
+
+  return {
+    id,
+    userId,
+    name: safeName,
+    tokenPrefix,
+    createdAt,
+  };
+}
+
+export async function listApiTokensFromDB(userId: string): Promise<DBApiToken[]> {
+  const sql = getSqlClient();
+  if (!sql) return [];
+
+  await ensureTables(sql);
+
+  const rows = await sql`
+    SELECT id, user_id, name, token_prefix, created_at, last_used_at
+    FROM jev_api_tokens
+    WHERE user_id = ${userId}
+    ORDER BY created_at DESC;
+  `;
+
+  return (rows || []).map((r: any) => ({
+    id: r.id,
+    userId: r.user_id,
+    name: r.name || 'Default API Key',
+    tokenPrefix: r.token_prefix,
+    createdAt: Number(r.created_at),
+    lastUsedAt: r.last_used_at ? Number(r.last_used_at) : undefined,
+  }));
+}
+
+export async function deleteApiTokenFromDB(tokenId: string, userId: string): Promise<boolean> {
+  const sql = getSqlClient();
+  if (!sql) return false;
+
+  await ensureTables(sql);
+
+  await sql`
+    DELETE FROM jev_api_tokens
+    WHERE id = ${tokenId} AND user_id = ${userId};
+  `;
+  return true;
+}
+
+export async function findUserByApiTokenHash(
+  tokenHash: string
+): Promise<{ userId: string; username: string; tokenId: string } | null> {
+  const sql = getSqlClient();
+  if (!sql) return null;
+
+  await ensureTables(sql);
+
+  const rows = await sql`
+    SELECT t.id AS token_id, t.user_id, u.username
+    FROM jev_api_tokens t
+    JOIN app_users u ON u.id = t.user_id
+    WHERE t.token_hash = ${tokenHash}
+    LIMIT 1;
+  `;
+  if (!rows || rows.length === 0) return null;
+
+  const row = rows[0];
+  const now = Date.now();
+  await sql`
+    UPDATE jev_api_tokens
+    SET last_used_at = ${now}
+    WHERE id = ${row.token_id};
+  `.catch(() => {});
+
+  return {
+    userId: row.user_id,
+    username: row.username,
+    tokenId: row.token_id,
+  };
+}
+
+export async function findUserById(userId: string): Promise<{ id: string; username: string } | null> {
+  const sql = getSqlClient();
+  if (!sql) return null;
+
+  await ensureTables(sql);
+
+  const rows = await sql`
+    SELECT id, username
+    FROM app_users
+    WHERE id = ${userId}
+    LIMIT 1;
+  `;
+  if (!rows || rows.length === 0) return null;
+
+  return {
+    id: rows[0].id,
+    username: rows[0].username,
+  };
 }
 
