@@ -8,21 +8,23 @@ import { SquirtleHydroPumpCanvas } from './SquirtleHydroPumpCanvas';
 import { EeveeSwiftCanvas } from './EeveeSwiftCanvas';
 import { PsyduckPsychicCanvas } from './PsyduckPsychicCanvas';
 import { TogepiMetronomeCanvas } from './TogepiMetronomeCanvas';
+import { TIERED_SKILL_CANVAS_MAP } from './skills/TieredSkillCanvases';
 
 export interface MetronomeRolledSkill {
   dexId: number;
   petName: string;
   skillName: string;
+  skillKey?: string;
   accentColor: string;
 }
 
 export const METRONOME_CANDIDATES: MetronomeRolledSkill[] = [
-  { dexId: 25, petName: '皮卡丘', skillName: '十万伏特', accentColor: '#EAB308' },
-  { dexId: 1, petName: '妙蛙种子', skillName: '飞叶快刀', accentColor: '#10B981' },
-  { dexId: 4, petName: '小火龙', skillName: '大字爆炎', accentColor: '#F97316' },
-  { dexId: 7, petName: '杰尼龟', skillName: '水炮', accentColor: '#38BDF8' },
-  { dexId: 133, petName: '伊布', skillName: '高速星星', accentColor: '#C2855A' },
-  { dexId: 54, petName: '可达鸭', skillName: '念力', accentColor: '#A855F7' },
+  { dexId: 25, petName: '皮卡丘', skillName: '十万伏特', skillKey: 'electric_high', accentColor: '#EAB308' },
+  { dexId: 1, petName: '妙蛙种子', skillName: '飞叶快刀', skillKey: 'grass_mid', accentColor: '#10B981' },
+  { dexId: 4, petName: '小火龙', skillName: '大字爆炎', skillKey: 'fire_high', accentColor: '#F97316' },
+  { dexId: 7, petName: '杰尼龟', skillName: '水炮', skillKey: 'water_high', accentColor: '#38BDF8' },
+  { dexId: 133, petName: '伊布', skillName: '高速星星', skillKey: 'normal_high', accentColor: '#C2855A' },
+  { dexId: 54, petName: '可达鸭', skillName: '精神强念', skillKey: 'psychic_high', accentColor: '#A855F7' },
 ];
 
 export interface SkillAttackPayload {
@@ -30,6 +32,7 @@ export interface SkillAttackPayload {
   dexId: number;
   petName: string;
   skillName: string;
+  skillKey?: string;
   accentColor: string;
   origin: { x: number; y: number };
   target: RectBox;
@@ -46,12 +49,30 @@ interface SkillCanvasProps {
 
 const SKILL_CANVAS_MAP: Record<number, React.ComponentType<SkillCanvasProps>> = {
   25: PikachuThunderboltCanvas,
+  26: PikachuThunderboltCanvas,
   1: BulbasaurRazorLeafCanvas,
+  2: BulbasaurRazorLeafCanvas,
+  3: TIERED_SKILL_CANVAS_MAP.grass_high,
   4: CharmanderFireBlastCanvas,
+  5: TIERED_SKILL_CANVAS_MAP.fire_mid,
+  6: CharmanderFireBlastCanvas,
   7: SquirtleHydroPumpCanvas,
+  8: TIERED_SKILL_CANVAS_MAP.water_mid,
+  9: SquirtleHydroPumpCanvas,
   133: EeveeSwiftCanvas,
   54: PsyduckPsychicCanvas,
   175: TogepiMetronomeCanvas,
+};
+
+const SKILL_KEY_CANVAS_MAP: Record<string, React.ComponentType<SkillCanvasProps>> = {
+  ...TIERED_SKILL_CANVAS_MAP,
+  electric_high: PikachuThunderboltCanvas,
+  grass_mid: BulbasaurRazorLeafCanvas,
+  fire_high: CharmanderFireBlastCanvas,
+  water_high: SquirtleHydroPumpCanvas,
+  normal_high: EeveeSwiftCanvas,
+  psychic_high: PsyduckPsychicCanvas,
+  metronome: TogepiMetronomeCanvas,
 };
 
 export const PokemonSkillAttackOverlay: React.FC<{ attack: SkillAttackPayload | null }> = ({ attack }) => {
@@ -80,7 +101,7 @@ export const PokemonSkillAttackOverlay: React.FC<{ attack: SkillAttackPayload | 
           className="fixed inset-0 z-[160] pointer-events-none overflow-hidden select-none"
         >
           {(() => {
-            const { origin, target, dexId, accentColor, petName, skillName, metronomeTarget } = attack;
+            const { origin, target, dexId, accentColor, petName, skillName, skillKey, metronomeTarget } = attack;
             const isMetronomeRandom = dexId === 175 && !!metronomeTarget;
             const isMetronomeRevealed = isMetronomeRandom && metronomeTriggeredId === attack.id;
             const activeAccentColor =
@@ -91,11 +112,20 @@ export const PokemonSkillAttackOverlay: React.FC<{ attack: SkillAttackPayload | 
 
             const calloutLeft = Math.max(16, Math.min(window.innerWidth - 210, origin.x - 165));
             const calloutTop = Math.max(16, origin.y - 54);
-            const SkillCanvas = SKILL_CANVAS_MAP[dexId];
+            const SkillCanvas = (skillKey ? SKILL_KEY_CANVAS_MAP[skillKey] : undefined) || SKILL_CANVAS_MAP[dexId];
             const RolledCanvas =
-              isMetronomeRevealed && metronomeTarget ? SKILL_CANVAS_MAP[metronomeTarget.dexId] : null;
+              isMetronomeRevealed && metronomeTarget
+                ? (metronomeTarget.skillKey ? SKILL_KEY_CANVAS_MAP[metronomeTarget.skillKey] : undefined) ||
+                  SKILL_CANVAS_MAP[metronomeTarget.dexId]
+                : null;
             const isElectricIcon =
-              dexId === 25 || (isMetronomeRevealed && metronomeTarget?.dexId === 25);
+              dexId === 25 ||
+              dexId === 26 ||
+              Boolean(skillKey?.startsWith('electric_')) ||
+              (isMetronomeRevealed &&
+                (metronomeTarget?.dexId === 25 ||
+                  metronomeTarget?.dexId === 26 ||
+                  Boolean(metronomeTarget?.skillKey?.startsWith('electric_'))));
 
             return (
               <>

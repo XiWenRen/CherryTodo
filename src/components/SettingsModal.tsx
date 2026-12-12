@@ -35,6 +35,11 @@ import {
   RARITY_TIER_MAP,
 } from '../plugins/skins/pokemonUnlock';
 import {
+  usePokemonProgression,
+  pokemonProgressionService,
+} from '../plugins/skins/pokemonProgression';
+import { getEvolutionLine } from '../plugins/skins/pokemonEvolutionData';
+import {
   POKEMON_VOICE_LOCALE_OPTIONS,
   PokemonVoiceLocale,
   normalizePokemonVoiceLocale,
@@ -58,6 +63,7 @@ interface SettingsModalProps {
   onOpenApiKeyUsage?: () => void;
   initialTab?: SettingsTab;
   onOpenStarterPicker?: () => void;
+  onOpenEvolutionModal?: (themeId: string) => void;
   onShowToast?: (msg: string) => void;
 }
 
@@ -73,6 +79,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onOpenApiKeyUsage,
   initialTab,
   onOpenStarterPicker,
+  onOpenEvolutionModal,
   onShowToast
 }) => {
   const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab || 'ai');
@@ -130,6 +137,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const { activeSkinId, activeSkin, allSkins, setSkin, isActiveSkinUnlocked } = useActiveSkin();
   const { state: unlockState, isUnlocked, canUnlock, unlockPokemon } = usePokemonUnlock();
+  usePokemonProgression();
   const [isPreviewingReminder, setIsPreviewingReminder] = useState(false);
   const stopReminderPreviewRef = useRef<(() => void) | null>(null);
 
@@ -885,6 +893,40 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         >
                           重置解锁
                         </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const res = pokemonProgressionService.grantXpForTest(activeSkinId, 200);
+                            if (res) {
+                              onShowToast?.(`${res.stage.name} +200 XP (Lv.${res.newLevel})`);
+                            }
+                          }}
+                          className="px-2 py-0.5 rounded-md text-[10px] font-medium bg-amber-500/15 hover:bg-amber-500/25 text-amber-400 border border-amber-500/30 transition-colors cursor-pointer"
+                        >
+                          +200 XP
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const res = pokemonProgressionService.addLevelsForTest(activeSkinId, 5);
+                            if (res) {
+                              onShowToast?.(`${res.stage.name} +5 级 (Lv.${res.newLevel})`);
+                            }
+                          }}
+                          className="px-2 py-0.5 rounded-md text-[10px] font-medium bg-violet-500/15 hover:bg-violet-500/25 text-violet-400 border border-violet-500/30 transition-colors cursor-pointer"
+                        >
+                          +5 级
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            pokemonProgressionService.resetForTest();
+                            onShowToast?.('已重置全部宝可梦等级与进化阶段');
+                          }}
+                          className="px-2 py-0.5 rounded-md text-[10px] font-medium bg-[var(--chip-bg)] hover:bg-[var(--chip-hover)] text-[var(--text-sub)] border border-[var(--border-hairline)] transition-colors cursor-pointer"
+                        >
+                          重置等级
+                        </button>
                       </div>
                     </div>
                   )}
@@ -1119,6 +1161,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     const IconPreview = theme.IconPreview;
                     const tierSpec = isPokemon ? RARITY_TIER_MAP[theme.rarityTier || 'common'] : null;
                     const unlockCheck = isPokemon && !unlocked && !isComingSoon ? canUnlock(theme) : null;
+                    const progressState = isPokemon && unlocked && !isComingSoon
+                      ? pokemonProgressionService.getResolvedState(theme.id)
+                      : null;
+                    const evoLine = isPokemon && unlocked && !isComingSoon
+                      ? getEvolutionLine(theme.id)
+                      : undefined;
+                    const displayName = progressState?.stage.name ?? theme.name;
+                    const displayBadge = progressState?.stage.badge ?? theme.badge;
+                    const displayTagline = progressState?.stage.tagline ?? theme.tagline;
+                    const displayAccentColor = progressState?.stage.accentColor ?? accentColor;
 
                     const handleCardAction = () => {
                       if (isComingSoon) {
@@ -1165,8 +1217,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             : 'bg-[var(--bg-card)]/60 border-[var(--border-hairline)] hover:border-[var(--border-hover)] opacity-90 hover:opacity-100 cursor-pointer'
                         }`}
                         style={{
-                          borderColor: isSelected ? accentColor : undefined,
-                          boxShadow: isSelected ? `0 0 16px ${accentColor}20` : undefined
+                          borderColor: isSelected ? displayAccentColor : undefined,
+                          boxShadow: isSelected ? `0 0 16px ${displayAccentColor}20` : undefined
                         }}
                       >
                         <div 
@@ -1193,17 +1245,28 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center justify-between gap-2">
                             <span className="text-xs font-semibold text-[var(--text-main)] flex items-center gap-1.5 flex-wrap">
-                              <span>{theme.name}</span>
-                              {theme.badge && (
+                              <span>{displayName}</span>
+                              {progressState && (
+                                <span
+                                  className="text-[9.5px] px-1.5 py-0.2 rounded font-mono font-semibold"
+                                  style={{
+                                    backgroundColor: `${displayAccentColor}20`,
+                                    color: displayAccentColor,
+                                  }}
+                                >
+                                  Lv.{progressState.record.level}
+                                </span>
+                              )}
+                              {displayBadge && (
                                 <span 
                                   className="text-[9px] px-1.5 py-0.2 rounded font-mono font-normal"
                                   style={{
-                                    backgroundColor: `${accentColor}18`,
-                                    color: accentColor,
-                                    border: `1px solid ${accentColor}35`
+                                    backgroundColor: `${displayAccentColor}18`,
+                                    color: displayAccentColor,
+                                    border: `1px solid ${displayAccentColor}35`
                                   }}
                                 >
-                                  {theme.badge}
+                                  {displayBadge}
                                 </span>
                               )}
                               {isComingSoon && (
@@ -1251,14 +1314,72 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                               )}
                             </div>
                           </div>
-                          {theme.tagline && (
-                            <div className="text-[11px] font-medium mt-0.5" style={{ color: isSelected ? accentColor : 'var(--text-sub)' }}>
-                              {theme.tagline}
+                          {displayTagline && (
+                            <div className="text-[11px] font-medium mt-0.5" style={{ color: isSelected ? displayAccentColor : 'var(--text-sub)' }}>
+                              {displayTagline}
                             </div>
                           )}
                           <p className="text-[11px] text-[var(--text-sub)] mt-1 line-clamp-2 leading-relaxed">
                             {theme.description}
                           </p>
+                          {/* 已解锁宝可梦等级、经验条、当前技能与进化阶段 */}
+                          {progressState && (
+                            <div className="mt-2 space-y-1.5">
+                              <div className="flex items-center justify-between gap-2 text-[10px]">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <span className="px-1.5 py-0.5 rounded-md bg-[var(--chip-bg)] border border-[var(--border-hairline)] text-[var(--text-main)] font-medium">
+                                    技能：{progressState.skill.name}
+                                  </span>
+                                  {evoLine && evoLine.stages.length > 1 && (
+                                    <span className="text-[var(--text-faint)]">
+                                      {evoLine.stages.map((s, idx) => (
+                                        <React.Fragment key={s.dexId}>
+                                          {idx > 0 && ' → '}
+                                          <span
+                                            className={
+                                              s.stageIndex === progressState.record.stageIndex
+                                                ? 'font-semibold text-[var(--text-main)]'
+                                                : ''
+                                            }
+                                          >
+                                            {s.name}
+                                          </span>
+                                        </React.Fragment>
+                                      ))}
+                                    </span>
+                                  )}
+                                </div>
+                                <span className="font-mono text-[var(--text-faint)] tabular-nums shrink-0">
+                                  {progressState.record.xp}/{progressState.xpToNext} XP
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-2">
+                                <div className="flex-1 h-1.5 rounded-full bg-[var(--chip-bg)] overflow-hidden">
+                                  <div
+                                    className="h-full rounded-full transition-all duration-300"
+                                    style={{
+                                      width: `${Math.round(progressState.xpRatio * 100)}%`,
+                                      backgroundColor: displayAccentColor,
+                                    }}
+                                  />
+                                </div>
+                                {progressState.canEvolve && progressState.nextStage && onOpenEvolutionModal && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      onClose();
+                                      onOpenEvolutionModal(theme.id);
+                                    }}
+                                    className="px-2 py-0.5 rounded-md text-[10px] font-semibold text-white shadow-sm hover:opacity-95 active:scale-95 transition-all cursor-pointer shrink-0"
+                                    style={{ backgroundColor: progressState.nextStage.accentColor }}
+                                  >
+                                    进化
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          )}
                           {/* 未解锁或即将到来的梯度提示 */}
                           {isPokemon && tierSpec && !unlocked && !isComingSoon && (
                             <div className="mt-1.5 flex items-center gap-2 text-[10px] text-[var(--text-faint)] tabular-nums">

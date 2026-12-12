@@ -143,6 +143,7 @@ export interface UnlockCheckResult {
 
 class PokemonUnlockService {
   private state: PokemonUnlockState;
+  private storageKey: string = STORAGE_KEY_UNLOCK_STATE;
   private listeners = new Set<() => void>();
   private version = 0;
 
@@ -150,9 +151,13 @@ class PokemonUnlockService {
     this.state = this.loadState();
   }
 
-  private loadState(): PokemonUnlockState {
+  private getStorageKey(userId: string | null): string {
+    return userId ? `jev_pokemon_unlock_state_user_${userId}_v1` : STORAGE_KEY_UNLOCK_STATE;
+  }
+
+  private loadState(key: string = this.storageKey): PokemonUnlockState {
     try {
-      const saved = localStorage.getItem(STORAGE_KEY_UNLOCK_STATE);
+      const saved = localStorage.getItem(key);
       if (saved) {
         return sanitizeState(JSON.parse(saved));
       }
@@ -162,13 +167,45 @@ class PokemonUnlockService {
 
   private saveState(): void {
     try {
-      localStorage.setItem(STORAGE_KEY_UNLOCK_STATE, JSON.stringify(this.state));
+      localStorage.setItem(this.storageKey, JSON.stringify(this.state));
     } catch {}
   }
 
   private commit(next: PokemonUnlockState): void {
     this.state = next;
     this.saveState();
+    this.version += 1;
+    for (const listener of this.listeners) {
+      try {
+        listener();
+      } catch (e) {
+        console.error('Unlock listener error:', e);
+      }
+    }
+  }
+
+  setStorageScope(userId: string | null): void {
+    const nextKey = this.getStorageKey(userId);
+    if (nextKey === this.storageKey) return;
+    this.storageKey = nextKey;
+    const loaded = this.loadState(nextKey);
+    this.state = loaded;
+    this.version += 1;
+    for (const listener of this.listeners) {
+      try {
+        listener();
+      } catch (e) {
+        console.error('Unlock listener error:', e);
+      }
+    }
+  }
+
+  replaceState(nextRaw: unknown, persist: boolean = true): void {
+    const sanitized = sanitizeState(nextRaw);
+    this.state = sanitized;
+    if (persist) {
+      this.saveState();
+    }
     this.version += 1;
     for (const listener of this.listeners) {
       try {

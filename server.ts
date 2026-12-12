@@ -7,6 +7,7 @@ import dotenv from "dotenv";
 import { handleAuthRequest } from "./server/controllers/authController.js";
 import { handleTasksRequest } from "./server/controllers/tasksController.js";
 import { handleOperationLogsRequest } from "./server/controllers/operationLogsController.js";
+import { handlePokemonStateRequest } from "./server/controllers/pokemonStateController.js";
 import { 
   handleJevEvaluate, 
   handleJevOrganize,
@@ -37,6 +38,9 @@ async function startServer() {
 
   // Cloud Operation Logs Persistence API
   app.all("/api/operation-logs", handleOperationLogsRequest);
+
+  // Cloud Pokémon Unlock & Progression Persistence API
+  app.all("/api/pokemon-state", handlePokemonStateRequest);
 
   // Jev Task Evaluation Endpoint
   app.post("/api/jev/evaluate", handleJevEvaluate);

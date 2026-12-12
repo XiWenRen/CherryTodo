@@ -2,6 +2,7 @@ import React, { useSyncExternalStore } from 'react';
 import { ICompanionTheme, ISkinPlugin, CompanionRenderProps, CompanionStageProps } from './types';
 import { ALL_BUILTIN_POKEMON_SKINS, PikachuSkin } from './packs/PokemonSkins';
 import { pokemonUnlockService } from './pokemonUnlock';
+import { pokemonProgressionService } from './pokemonProgression';
 import { LottieCompanionWidget } from '../../components/companions/LottieCompanionWidget';
 
 const STORAGE_KEY_ACTIVE_SKIN = 'jev_cherry_active_skin_id_v1';
@@ -36,6 +37,7 @@ export interface CustomLottieConfig {
 class CompanionRegistryService {
   private themes = new Map<string, ICompanionTheme>();
   private activeThemeId: string = 'poke-pikachu';
+  private activeThemeStorageKey: string = STORAGE_KEY_COMPANION_THEME;
   private listeners = new Set<() => void>();
   private version = 0;
 
@@ -178,16 +180,16 @@ class CompanionRegistryService {
   getActiveTheme(): ICompanionTheme {
     const candidate = this.themes.get(this.activeThemeId);
     if (candidate && pokemonUnlockService.isUnlocked(candidate)) {
-      return candidate;
+      return resolveCompanionTheme(candidate);
     }
     const unlockedIds = pokemonUnlockService.getState().unlockedIds;
     for (const id of unlockedIds) {
       const unlockedTheme = this.themes.get(id);
       if (unlockedTheme && pokemonUnlockService.isUnlocked(unlockedTheme)) {
-        return unlockedTheme;
+        return resolveCompanionTheme(unlockedTheme);
       }
     }
-    return PikachuSkin;
+    return resolveCompanionTheme(PikachuSkin);
   }
 
   isActiveThemeUnlocked(): boolean {
@@ -209,6 +211,44 @@ class CompanionRegistryService {
     return this.getActiveThemeId();
   }
 
+  setStorageScope(userId: string | null): void {
+    const nextKey = userId
+      ? `jev_floating_companion_theme_user_${userId}_v2`
+      : STORAGE_KEY_COMPANION_THEME;
+    if (nextKey === this.activeThemeStorageKey) return;
+    this.activeThemeStorageKey = nextKey;
+    try {
+      let saved = localStorage.getItem(nextKey);
+      if (!saved && !userId) {
+        saved = localStorage.getItem(STORAGE_KEY_ACTIVE_SKIN);
+      }
+      if (saved && LEGACY_SKIN_ID_MAP[saved]) {
+        saved = LEGACY_SKIN_ID_MAP[saved];
+      }
+      if (saved && this.themes.has(saved)) {
+        this.activeThemeId = saved;
+      } else {
+        this.activeThemeId = 'poke-pikachu';
+      }
+    } catch {
+      this.activeThemeId = 'poke-pikachu';
+    }
+    this.notify();
+  }
+
+  setActiveThemeFromCloud(themeId: string): void {
+    const resolvedId = LEGACY_SKIN_ID_MAP[themeId] || themeId;
+    if (!this.themes.has(resolvedId)) return;
+    this.activeThemeId = resolvedId;
+    try {
+      localStorage.setItem(this.activeThemeStorageKey, resolvedId);
+      if (this.activeThemeStorageKey === STORAGE_KEY_COMPANION_THEME) {
+        localStorage.setItem(STORAGE_KEY_ACTIVE_SKIN, resolvedId);
+      }
+    } catch {}
+    this.notify();
+  }
+
   setTheme(themeId: string): boolean {
     const resolvedId = LEGACY_SKIN_ID_MAP[themeId] || themeId;
     const target = this.themes.get(resolvedId);
@@ -216,8 +256,10 @@ class CompanionRegistryService {
     if (!pokemonUnlockService.isUnlocked(target)) return false;
     this.activeThemeId = resolvedId;
     try {
-      localStorage.setItem(STORAGE_KEY_COMPANION_THEME, resolvedId);
-      localStorage.setItem(STORAGE_KEY_ACTIVE_SKIN, resolvedId);
+      localStorage.setItem(this.activeThemeStorageKey, resolvedId);
+      if (this.activeThemeStorageKey === STORAGE_KEY_COMPANION_THEME) {
+        localStorage.setItem(STORAGE_KEY_ACTIVE_SKIN, resolvedId);
+      }
     } catch {}
     this.notify();
     return true;
@@ -276,6 +318,35 @@ const subscribeRegistry = (listener: () => void) => companionRegistry.subscribe(
 const getRegistrySnapshot = () => companionRegistry.getVersion();
 const subscribeUnlock = (listener: () => void) => pokemonUnlockService.subscribe(listener);
 const getUnlockSnapshot = () => pokemonUnlockService.getVersion();
+const subscribeProgression = (listener: () => void) => pokemonProgressionService.subscribe(listener);
+const getProgressionSnapshot = () => pokemonProgressionService.getVersion();
+
+function resolveCompanionTheme(theme: ICompanionTheme): ICompanionTheme {
+  if (theme.styleTag !== 'pokemon' || theme.comingSoon) return theme;
+  const resolved = pokemonProgressionService.getResolvedState(theme.id);
+  if (!resolved) return theme;
+  const { record, stage, skill, canEvolve } = resolved;
+  return {
+    ...theme,
+    dexId: stage.dexId,
+    name: stage.name,
+    badge: stage.badge,
+    tagline: stage.tagline,
+    accentColor: stage.accentColor,
+    skillName: skill.name,
+    skillKey: skill.key,
+    level: record.level,
+    stageIndex: record.stageIndex,
+    canEvolve,
+    anatomy: theme.anatomy
+      ? {
+          ...theme.anatomy,
+          mouthAnchor: stage.mouthAnchor,
+          tagline: stage.tagline,
+        }
+      : undefined,
+  };
+}
 
 /**
  * React Hook: 监听当前浮窗伴侣主题变化，支持在任意组件中热切换
@@ -295,6 +366,7 @@ export function useActiveCompanionTheme(): {
 } {
   useSyncExternalStore(subscribeRegistry, getRegistrySnapshot, getRegistrySnapshot);
   useSyncExternalStore(subscribeUnlock, getUnlockSnapshot, getUnlockSnapshot);
+  useSyncExternalStore(subscribeProgression, getProgressionSnapshot, getProgressionSnapshot);
   const activeTheme = companionRegistry.getActiveTheme();
   const activeThemeId = companionRegistry.getActiveThemeId();
   const isActiveThemeUnlocked = companionRegistry.isActiveThemeUnlocked();

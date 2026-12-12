@@ -29,10 +29,34 @@ const POKEMON_AUDIO_MAP: Record<number, LocalizedPokemonAudioEntry> = {
       skill: '/assets/audio/pokemon/1-skill-en.wav',
     },
   },
+  2: {
+    default: {
+      feed: '/assets/audio/pokemon/2-cry.ogg?v=3',
+      skill: '/assets/audio/pokemon/2-cry.ogg?v=3',
+    },
+  },
+  3: {
+    default: {
+      feed: '/assets/audio/pokemon/3-cry.ogg?v=3',
+      skill: '/assets/audio/pokemon/3-cry.ogg?v=3',
+    },
+  },
   4: {
     default: {
       feed: '/assets/audio/pokemon/4-feed.mp3',
       skill: '/assets/audio/pokemon/4-skill.wav',
+    },
+  },
+  5: {
+    default: {
+      feed: '/assets/audio/pokemon/5-cry.ogg?v=3',
+      skill: '/assets/audio/pokemon/5-cry.ogg?v=3',
+    },
+  },
+  6: {
+    default: {
+      feed: '/assets/audio/pokemon/6-cry.ogg?v=3',
+      skill: '/assets/audio/pokemon/6-cry.ogg?v=3',
     },
   },
   7: {
@@ -45,11 +69,29 @@ const POKEMON_AUDIO_MAP: Record<number, LocalizedPokemonAudioEntry> = {
       skill: '/assets/audio/pokemon/7-skill-en.ogg',
     },
   },
+  8: {
+    default: {
+      feed: '/assets/audio/pokemon/8-cry.ogg?v=3',
+      skill: '/assets/audio/pokemon/8-cry.ogg?v=3',
+    },
+  },
+  9: {
+    default: {
+      feed: '/assets/audio/pokemon/9-cry.ogg?v=3',
+      skill: '/assets/audio/pokemon/9-cry.ogg?v=3',
+    },
+  },
   25: {
     // 皮卡丘点击/喂食统一使用欢快纯正的 "Pika!"（非 "Pikachu!"）
     default: {
       feed: '/assets/audio/pokemon/25-feed.mp3?v=3',
       skill: '/assets/audio/pokemon/25-skill.mp3',
+    },
+  },
+  26: {
+    default: {
+      feed: '/assets/audio/pokemon/26-cry.ogg?v=3',
+      skill: '/assets/audio/pokemon/26-cry.ogg?v=3',
     },
   },
   54: {
@@ -382,4 +424,95 @@ export function playPokemonReminderSequence(options: PokemonReminderOptions): ()
 
   runRound(0);
   return cancel;
+}
+
+/**
+ * 宝可梦进化仪式 Web Audio 音效：蓄力上升脉冲 + 蜕变闪光 + 胜利大三和弦
+ */
+export function playEvolutionCeremonySound(): () => void {
+  if (typeof window === 'undefined') return () => {};
+  const AudioCtx =
+    window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!AudioCtx) return () => {};
+
+  let ctx: AudioContext | null = null;
+  let closed = false;
+  const timers: number[] = [];
+
+  try {
+    ctx = new AudioCtx();
+    if (ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
+    }
+
+    const playTone = (
+      freq: number,
+      startOffsetSec: number,
+      durationSec: number,
+      type: OscillatorType,
+      peakGain: number
+    ) => {
+      if (!ctx || closed) return;
+      const now = ctx.currentTime + startOffsetSec;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, now);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.exponentialRampToValueAtTime(peakGain, now + 0.018);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + durationSec);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + durationSec + 0.02);
+    };
+
+    // Phase 1 & 2: Rising morph pulses (accelerating tension)
+    const morphNotes = [
+      { t: 0.05, f: 392.0, d: 0.18 },
+      { t: 0.30, f: 440.0, d: 0.18 },
+      { t: 0.55, f: 493.88, d: 0.18 },
+      { t: 0.80, f: 523.25, d: 0.16 },
+      { t: 1.02, f: 587.33, d: 0.14 },
+      { t: 1.22, f: 659.25, d: 0.13 },
+      { t: 1.40, f: 698.46, d: 0.12 },
+      { t: 1.56, f: 783.99, d: 0.11 },
+      { t: 1.70, f: 880.0, d: 0.10 },
+      { t: 1.83, f: 987.77, d: 0.10 },
+      { t: 1.95, f: 1046.5, d: 0.12 },
+    ];
+    for (const n of morphNotes) {
+      playTone(n.f, n.t, n.d, 'triangle', 0.055);
+    }
+
+    // Phase 3 & 4 (~2.18s): Supernova shimmer + triumphant major chord fanfare
+    playTone(1046.5, 2.18, 0.22, 'sine', 0.08);
+    playTone(1318.51, 2.26, 0.22, 'sine', 0.08);
+    playTone(1567.98, 2.34, 0.26, 'sine', 0.085);
+    playTone(2093.0, 2.42, 0.65, 'triangle', 0.09);
+    playTone(1046.5, 2.42, 0.65, 'sine', 0.06);
+    playTone(1567.98, 2.42, 0.65, 'sine', 0.05);
+
+    timers.push(
+      window.setTimeout(() => {
+        if (ctx && !closed) {
+          ctx.close().catch(() => {});
+          ctx = null;
+        }
+      }, 3600)
+    );
+  } catch {
+    // Ignore autoplay or Web Audio errors
+  }
+
+  return () => {
+    closed = true;
+    for (const t of timers) {
+      window.clearTimeout(t);
+    }
+    if (ctx) {
+      ctx.close().catch(() => {});
+      ctx = null;
+    }
+  };
 }
