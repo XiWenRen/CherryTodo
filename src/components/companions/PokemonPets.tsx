@@ -302,9 +302,24 @@ export const POKEMON_ANIMATION_PACKS: Record<number, PokemonAnimationPack> = {
   7: createStandardPokemonAnimationPack(7),
   8: createStandardPokemonAnimationPack(8),
   9: createStandardPokemonAnimationPack(9),
+  129: createStandardPokemonAnimationPack(129),
+  130: createStandardPokemonAnimationPack(130),
   133: createStandardPokemonAnimationPack(133),
+  134: createStandardPokemonAnimationPack(134),
+  135: createStandardPokemonAnimationPack(135),
+  136: createStandardPokemonAnimationPack(136),
+  147: createStandardPokemonAnimationPack(147),
+  148: createStandardPokemonAnimationPack(148),
+  149: createStandardPokemonAnimationPack(149),
   54: createStandardPokemonAnimationPack(54),
   175: createStandardPokemonAnimationPack(175),
+  176: createStandardPokemonAnimationPack(176),
+  196: createStandardPokemonAnimationPack(196),
+  197: createStandardPokemonAnimationPack(197),
+  468: createStandardPokemonAnimationPack(468),
+  470: createStandardPokemonAnimationPack(470),
+  471: createStandardPokemonAnimationPack(471),
+  700: createStandardPokemonAnimationPack(700),
 };
 
 function selectSequenceKey(
@@ -616,4 +631,74 @@ export const TogepiPet: React.FC<PokemonPetProps> = (props) => (
 );
 export const TogepiIcon: React.FC<PokemonIconProps> = (props) => (
   <OfficialPokemonIcon {...props} dexId={175} name="波克比" />
+);
+
+export const VaporeonPet: React.FC<PokemonPetProps> = (props) => (
+  <OfficialPokemonPet {...props} dexId={134} name="水伊布" accentColor="#38BDF8" animationPack={POKEMON_ANIMATION_PACKS[134]} />
+);
+export const VaporeonIcon: React.FC<PokemonIconProps> = (props) => (
+  <OfficialPokemonIcon {...props} dexId={134} name="水伊布" />
+);
+
+export const JolteonPet: React.FC<PokemonPetProps> = (props) => (
+  <OfficialPokemonPet {...props} dexId={135} name="雷伊布" accentColor="#FACC15" animationPack={POKEMON_ANIMATION_PACKS[135]} />
+);
+export const JolteonIcon: React.FC<PokemonIconProps> = (props) => (
+  <OfficialPokemonIcon {...props} dexId={135} name="雷伊布" />
+);
+
+export const FlareonPet: React.FC<PokemonPetProps> = (props) => (
+  <OfficialPokemonPet {...props} dexId={136} name="火伊布" accentColor="#F97316" animationPack={POKEMON_ANIMATION_PACKS[136]} />
+);
+export const FlareonIcon: React.FC<PokemonIconProps> = (props) => (
+  <OfficialPokemonIcon {...props} dexId={136} name="火伊布" />
+);
+
+export const EspeonPet: React.FC<PokemonPetProps> = (props) => (
+  <OfficialPokemonPet {...props} dexId={196} name="太阳伊布" accentColor="#C084FC" animationPack={POKEMON_ANIMATION_PACKS[196]} />
+);
+export const EspeonIcon: React.FC<PokemonIconProps> = (props) => (
+  <OfficialPokemonIcon {...props} dexId={196} name="太阳伊布" />
+);
+
+export const UmbreonPet: React.FC<PokemonPetProps> = (props) => (
+  <OfficialPokemonPet {...props} dexId={197} name="月亮伊布" accentColor="#64748B" animationPack={POKEMON_ANIMATION_PACKS[197]} />
+);
+export const UmbreonIcon: React.FC<PokemonIconProps> = (props) => (
+  <OfficialPokemonIcon {...props} dexId={197} name="月亮伊布" />
+);
+
+export const LeafeonPet: React.FC<PokemonPetProps> = (props) => (
+  <OfficialPokemonPet {...props} dexId={470} name="叶伊布" accentColor="#22C55E" animationPack={POKEMON_ANIMATION_PACKS[470]} />
+);
+export const LeafeonIcon: React.FC<PokemonIconProps> = (props) => (
+  <OfficialPokemonIcon {...props} dexId={470} name="叶伊布" />
+);
+
+export const GlaceonPet: React.FC<PokemonPetProps> = (props) => (
+  <OfficialPokemonPet {...props} dexId={471} name="冰伊布" accentColor="#22D3EE" animationPack={POKEMON_ANIMATION_PACKS[471]} />
+);
+export const GlaceonIcon: React.FC<PokemonIconProps> = (props) => (
+  <OfficialPokemonIcon {...props} dexId={471} name="冰伊布" />
+);
+
+export const SylveonPet: React.FC<PokemonPetProps> = (props) => (
+  <OfficialPokemonPet {...props} dexId={700} name="仙子伊布" accentColor="#F472B6" animationPack={POKEMON_ANIMATION_PACKS[700]} />
+);
+export const SylveonIcon: React.FC<PokemonIconProps> = (props) => (
+  <OfficialPokemonIcon {...props} dexId={700} name="仙子伊布" />
+);
+
+export const GyaradosPet: React.FC<PokemonPetProps> = (props) => (
+  <OfficialPokemonPet {...props} dexId={129} name="鲤鱼王" accentColor="#EF4444" animationPack={POKEMON_ANIMATION_PACKS[129]} />
+);
+export const GyaradosIcon: React.FC<PokemonIconProps> = (props) => (
+  <OfficialPokemonIcon {...props} dexId={129} name="鲤鱼王" />
+);
+
+export const DragonitePet: React.FC<PokemonPetProps> = (props) => (
+  <OfficialPokemonPet {...props} dexId={147} name="迷你龙" accentColor="#60A5FA" animationPack={POKEMON_ANIMATION_PACKS[147]} />
+);
+export const DragoniteIcon: React.FC<PokemonIconProps> = (props) => (
+  <OfficialPokemonIcon {...props} dexId={147} name="迷你龙" />
 );

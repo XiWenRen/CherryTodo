@@ -267,6 +267,7 @@ export const PokemonEvolutionModal: React.FC<PokemonEvolutionModalProps> = ({
 }) => {
   const [phase, setPhase] = useState<CeremonyPhase>('ready');
   const [morphShowTarget, setMorphShowTarget] = useState(false);
+  const [selectedBranchIndex, setSelectedBranchIndex] = useState<number | null>(null);
   const [confirmedResult, setConfirmedResult] = useState<ConfirmEvolutionResult | null>(null);
   const timersRef = useRef<number[]>([]);
   const stopAudioRef = useRef<(() => void) | null>(null);
@@ -287,6 +288,7 @@ export const PokemonEvolutionModal: React.FC<PokemonEvolutionModalProps> = ({
       clearCeremony();
       setPhase('ready');
       setMorphShowTarget(false);
+      setSelectedBranchIndex(null);
       setConfirmedResult(null);
     } else {
       clearCeremony();
@@ -299,10 +301,16 @@ export const PokemonEvolutionModal: React.FC<PokemonEvolutionModalProps> = ({
   const resolved = pokemonProgressionService.getResolvedState(themeId);
   if (!resolved) return null;
 
-  const { record, stage, nextStage, skill, canEvolve } = resolved;
+  const { record, stage, nextStage, branchStages, skill, canEvolve } = resolved;
+
+  const branchTarget =
+    branchStages && branchStages.length > 0
+      ? branchStages.find((s) => s.stageIndex === selectedBranchIndex) ?? branchStages[0]
+      : undefined;
 
   const fromStage: PokemonEvolutionStage = confirmedResult?.fromStage ?? stage;
-  const toStage: PokemonEvolutionStage | undefined = confirmedResult?.toStage ?? nextStage;
+  const toStage: PokemonEvolutionStage | undefined =
+    confirmedResult?.toStage ?? branchTarget ?? nextStage;
   const fromSkill: PokemonSkillSpec = confirmedResult?.fromSkill ?? skill;
   const toSkill: PokemonSkillSpec | undefined = confirmedResult?.toSkill ?? toStage?.skills[0];
 
@@ -347,7 +355,10 @@ export const PokemonEvolutionModal: React.FC<PokemonEvolutionModalProps> = ({
     timersRef.current.push(
       window.setTimeout(() => {
         if (shouldMutate) {
-          const res = pokemonProgressionService.confirmEvolution(themeId);
+          const res = pokemonProgressionService.confirmEvolution(
+            themeId,
+            branchTarget?.stageIndex
+          );
           if (res.ok && res.toStage) {
             setConfirmedResult(res);
             setPhase('done');
@@ -583,6 +594,48 @@ export const PokemonEvolutionModal: React.FC<PokemonEvolutionModalProps> = ({
               </motion.div>
             )}
           </div>
+
+          {/* Branching Evolution Selector (e.g. Eevee -> 8 Eeveelutions) */}
+          {phase === 'ready' && branchStages && branchStages.length > 1 && (
+            <div className="relative z-10 mb-3">
+              <div className="text-[10.5px] font-medium text-[var(--text-sub)] mb-1.5 text-center">
+                选择进化形态 ({branchStages.length} 种分支)
+              </div>
+              <div className="grid grid-cols-4 gap-1.5">
+                {branchStages.map((bs) => {
+                  const isChosen = (branchTarget?.stageIndex ?? branchStages[0].stageIndex) === bs.stageIndex;
+                  return (
+                    <button
+                      key={bs.dexId}
+                      type="button"
+                      onClick={() => setSelectedBranchIndex(bs.stageIndex)}
+                      className={`p-1.5 rounded-xl border text-center transition-all cursor-pointer flex flex-col items-center gap-0.5 ${
+                        isChosen
+                          ? 'bg-[var(--bg-card)] shadow-sm'
+                          : 'bg-[var(--chip-bg)]/60 border-[var(--border-hairline)] opacity-75 hover:opacity-100'
+                      }`}
+                      style={{
+                        borderColor: isChosen ? bs.accentColor : undefined,
+                      }}
+                    >
+                      <img
+                        src={`/assets/pokemon/${bs.dexId}.svg`}
+                        alt={bs.name}
+                        className="w-7 h-7 object-contain"
+                        draggable={false}
+                      />
+                      <span
+                        className="text-[9.5px] font-medium truncate w-full"
+                        style={{ color: isChosen ? bs.accentColor : 'var(--text-sub)' }}
+                      >
+                        {bs.name}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {/* Skill Upgrade Preview */}
           {toSkill && (

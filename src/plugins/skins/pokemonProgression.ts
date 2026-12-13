@@ -41,6 +41,7 @@ export interface ResolvedPokemonProgress {
   record: PokemonProgressRecord;
   stage: PokemonEvolutionStage;
   nextStage?: PokemonEvolutionStage;
+  branchStages?: PokemonEvolutionStage[];
   skill: PokemonSkillSpec;
   xpToNext: number;
   xpRatio: number;
@@ -252,6 +253,7 @@ class PokemonProgressionService {
       record,
       stage: resolved.stage,
       nextStage: resolved.nextStage,
+      branchStages: resolved.branchStages,
       skill: resolved.skill,
       xpToNext,
       xpRatio,
@@ -390,7 +392,7 @@ class PokemonProgressionService {
     });
   }
 
-  confirmEvolution(themeId: string): ConfirmEvolutionResult {
+  confirmEvolution(themeId: string, targetStageIndex?: number): ConfirmEvolutionResult {
     const current = this.getRecord(themeId);
     const resolved = resolveStageAndSkill(themeId, current.level, current.stageIndex);
 
@@ -400,7 +402,11 @@ class PokemonProgressionService {
 
     const fromStage = resolved.stage;
     const fromSkill = resolved.skill;
-    const toStage = resolved.nextStage;
+    const chosenTarget =
+      typeof targetStageIndex === 'number' && resolved.branchStages
+        ? resolved.branchStages.find((s) => s.stageIndex === targetStageIndex)
+        : undefined;
+    const toStage = chosenTarget ?? resolved.nextStage;
 
     const nextRecord: PokemonProgressRecord = {
       ...current,
@@ -484,7 +490,8 @@ if ((import.meta as any).env?.DEV && typeof window !== 'undefined') {
       pokemonProgressionService.grantXpForTest(themeId, amount),
     addLevels: (themeId: string, levels = 5) =>
       pokemonProgressionService.addLevelsForTest(themeId, levels),
-    evolve: (themeId: string) => pokemonProgressionService.confirmEvolution(themeId),
+    evolve: (themeId: string, targetStageIndex?: number) =>
+      pokemonProgressionService.confirmEvolution(themeId, targetStageIndex),
     reset: (themeId?: string) => pokemonProgressionService.resetForTest(themeId),
   };
 }
