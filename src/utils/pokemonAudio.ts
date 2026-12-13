@@ -104,6 +104,18 @@ const POKEMON_AUDIO_MAP: Record<number, LocalizedPokemonAudioEntry> = {
       skill: '/assets/audio/pokemon/54-skill.mp3',
     },
   },
+  129: {
+    default: {
+      feed: '/assets/audio/pokemon/129-cry.ogg',
+      skill: '/assets/audio/pokemon/129-cry.ogg',
+    },
+  },
+  130: {
+    default: {
+      feed: '/assets/audio/pokemon/130-cry.ogg',
+      skill: '/assets/audio/pokemon/130-cry.ogg',
+    },
+  },
   133: {
     default: {
       feed: '/assets/audio/pokemon/133-feed.mp3',
@@ -114,10 +126,88 @@ const POKEMON_AUDIO_MAP: Record<number, LocalizedPokemonAudioEntry> = {
       skill: '/assets/audio/pokemon/133-skill.mp3?v=2',
     },
   },
+  134: {
+    default: {
+      feed: '/assets/audio/pokemon/134-cry.ogg',
+      skill: '/assets/audio/pokemon/134-cry.ogg',
+    },
+  },
+  135: {
+    default: {
+      feed: '/assets/audio/pokemon/135-cry.ogg',
+      skill: '/assets/audio/pokemon/135-cry.ogg',
+    },
+  },
+  136: {
+    default: {
+      feed: '/assets/audio/pokemon/136-cry.ogg',
+      skill: '/assets/audio/pokemon/136-cry.ogg',
+    },
+  },
+  147: {
+    default: {
+      feed: '/assets/audio/pokemon/147-cry.ogg',
+      skill: '/assets/audio/pokemon/147-cry.ogg',
+    },
+  },
+  148: {
+    default: {
+      feed: '/assets/audio/pokemon/148-cry.ogg',
+      skill: '/assets/audio/pokemon/148-cry.ogg',
+    },
+  },
+  149: {
+    default: {
+      feed: '/assets/audio/pokemon/149-cry.ogg',
+      skill: '/assets/audio/pokemon/149-cry.ogg',
+    },
+  },
   175: {
     default: {
       feed: '/assets/audio/pokemon/175-cry.wav',
       skill: '/assets/audio/pokemon/175-cry.wav',
+    },
+  },
+  176: {
+    default: {
+      feed: '/assets/audio/pokemon/176-cry.ogg',
+      skill: '/assets/audio/pokemon/176-cry.ogg',
+    },
+  },
+  196: {
+    default: {
+      feed: '/assets/audio/pokemon/196-cry.ogg',
+      skill: '/assets/audio/pokemon/196-cry.ogg',
+    },
+  },
+  197: {
+    default: {
+      feed: '/assets/audio/pokemon/197-cry.ogg',
+      skill: '/assets/audio/pokemon/197-cry.ogg',
+    },
+  },
+  468: {
+    default: {
+      feed: '/assets/audio/pokemon/468-cry.ogg',
+      skill: '/assets/audio/pokemon/468-cry.ogg',
+    },
+  },
+  470: {
+    default: {
+      feed: '/assets/audio/pokemon/470-cry.ogg',
+      skill: '/assets/audio/pokemon/470-cry.ogg',
+    },
+  },
+  471: {
+    default: {
+      feed: '/assets/audio/pokemon/471-cry.ogg',
+      skill: '/assets/audio/pokemon/471-cry.ogg',
+    },
+  },
+  700: {
+    default: {
+      feed: '/assets/audio/pokemon/700-cry.ogg',
+      skill: '/assets/audio/pokemon/700-cry.ogg',
     },
   },
 };

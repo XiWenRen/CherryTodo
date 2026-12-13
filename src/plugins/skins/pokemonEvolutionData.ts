@@ -23,12 +23,14 @@ export interface PokemonEvolutionStage {
 
 export interface PokemonEvolutionLine {
   themeId: string;
+  isBranchingEvolution?: boolean;
   stages: PokemonEvolutionStage[];
 }
 
 export interface ResolvedStageAndSkill {
   stage: PokemonEvolutionStage;
   nextStage?: PokemonEvolutionStage;
+  branchStages?: PokemonEvolutionStage[];
   skill: PokemonSkillSpec;
   canEvolve: boolean;
 }
@@ -284,6 +286,7 @@ export const POKEMON_EVOLUTION_LINES: Record<string, PokemonEvolutionLine> = {
   },
   'poke-eevee': {
     themeId: 'poke-eevee',
+    isBranchingEvolution: true,
     stages: [
       {
         stageIndex: 0,
@@ -310,6 +313,398 @@ export const POKEMON_EVOLUTION_LINES: Record<string, PokemonEvolutionLine> = {
             minLevel: 10,
             accentColor: '#C2855A',
             description: '漫天星芒弹幕精准追踪所有任务卡片',
+          },
+        ],
+      },
+      {
+        stageIndex: 1,
+        dexId: 134,
+        name: '水伊布',
+        badge: '#134 水',
+        accentColor: '#38BDF8',
+        evolveLevel: 16,
+        tagline: '伊布水系进化 · 蔚蓝鳍尾与颈部白环',
+        mouthAnchor: { left: '53%', top: '46%' },
+        skills: [
+          {
+            key: 'water_high',
+            name: '水炮',
+            tier: 'high',
+            minLevel: 16,
+            accentColor: '#38BDF8',
+            description: '碧蓝高压水柱横扫待办队列，澄澈高效',
+          },
+        ],
+      },
+      {
+        stageIndex: 2,
+        dexId: 135,
+        name: '雷伊布',
+        badge: '#135 电',
+        accentColor: '#FACC15',
+        evolveLevel: 16,
+        tagline: '伊布电系进化 · 疾驰电芒与锐利颈毛',
+        mouthAnchor: { left: '39%', top: '49%' },
+        skills: [
+          {
+            key: 'electric_high',
+            name: '十万伏特',
+            tier: 'high',
+            minLevel: 16,
+            accentColor: '#FACC15',
+            description: '极速金色电弧连锁，瞬间激活行动力',
+          },
+        ],
+      },
+      {
+        stageIndex: 3,
+        dexId: 136,
+        name: '火伊布',
+        badge: '#136 火',
+        accentColor: '#F97316',
+        evolveLevel: 16,
+        tagline: '伊布火系进化 · 蓬松赤金火焰围脖',
+        mouthAnchor: { left: '29%', top: '55%' },
+        skills: [
+          {
+            key: 'fire_high',
+            name: '大字爆炎',
+            tier: 'high',
+            minLevel: 16,
+            accentColor: '#F97316',
+            description: '炽热赤焰席卷待办舞台，燃尽拖延',
+          },
+        ],
+      },
+      {
+        stageIndex: 4,
+        dexId: 196,
+        name: '太阳伊布',
+        badge: '#196 超能力',
+        accentColor: '#C084FC',
+        evolveLevel: 16,
+        tagline: '伊布超能进化 · 额间红宝石与分叉长尾',
+        mouthAnchor: { left: '66%', top: '57%' },
+        skills: [
+          {
+            key: 'psychic_high',
+            name: '精神强念',
+            tier: 'high',
+            minLevel: 16,
+            accentColor: '#C084FC',
+            description: '预知未来般的超能场域，精准梳理待办',
+          },
+        ],
+      },
+      {
+        stageIndex: 5,
+        dexId: 197,
+        name: '月亮伊布',
+        badge: '#197 恶',
+        accentColor: '#64748B',
+        evolveLevel: 16,
+        tagline: '伊布月夜进化 · 玄黑身躯与发光金环',
+        mouthAnchor: { left: '33%', top: '53%' },
+        skills: [
+          {
+            key: 'dark_high',
+            name: '恶之波动',
+            tier: 'high',
+            minLevel: 16,
+            accentColor: '#818CF8',
+            description: '月夜下扩散的深邃暗影波动，沉稳清场',
+          },
+        ],
+      },
+      {
+        stageIndex: 6,
+        dexId: 470,
+        name: '叶伊布',
+        badge: '#470 草',
+        accentColor: '#22C55E',
+        evolveLevel: 16,
+        tagline: '伊布草系进化 · 翠绿叶耳与清新草香',
+        mouthAnchor: { left: '30%', top: '54%' },
+        skills: [
+          {
+            key: 'grass_mid',
+            name: '飞叶快刀',
+            tier: 'high',
+            minLevel: 16,
+            accentColor: '#22C55E',
+            description: '锐利翠绿叶刃轻盈切割繁杂事项',
+          },
+        ],
+      },
+      {
+        stageIndex: 7,
+        dexId: 471,
+        name: '冰伊布',
+        badge: '#471 冰',
+        accentColor: '#22D3EE',
+        evolveLevel: 16,
+        tagline: '伊布冰系进化 · 冰晶双耳与菱形寒纹',
+        mouthAnchor: { left: '28%', top: '49%' },
+        skills: [
+          {
+            key: 'ice_high',
+            name: '冰冻光束',
+            tier: 'high',
+            minLevel: 16,
+            accentColor: '#22D3EE',
+            description: '澄澈寒冰光束冻结焦虑，冷静专注',
+          },
+        ],
+      },
+      {
+        stageIndex: 8,
+        dexId: 700,
+        name: '仙子伊布',
+        badge: '#700 妖精',
+        accentColor: '#F472B6',
+        evolveLevel: 16,
+        tagline: '伊布妖精进化 · 蝴蝶结与飘逸缎带触角',
+        mouthAnchor: { left: '22%', top: '54%' },
+        skills: [
+          {
+            key: 'fairy_high',
+            name: '月亮之力',
+            tier: 'high',
+            minLevel: 16,
+            accentColor: '#F472B6',
+            description: '温柔治愈的粉金星月光辉照亮全屏待办',
+          },
+        ],
+      },
+    ],
+  },
+  'poke-vaporeon': {
+    themeId: 'poke-vaporeon',
+    stages: [
+      {
+        stageIndex: 0,
+        dexId: 134,
+        name: '水伊布',
+        badge: '#134 水',
+        accentColor: '#38BDF8',
+        evolveLevel: 1,
+        tagline: '伊布水系进化 · 蔚蓝鳍尾与颈部白环',
+        mouthAnchor: { left: '53%', top: '46%' },
+        skills: [
+          {
+            key: 'water_mid',
+            name: '水之波动',
+            tier: 'mid',
+            minLevel: 1,
+            accentColor: '#38BDF8',
+            description: '碧蓝波动涟漪整理待办节奏',
+          },
+          {
+            key: 'water_high',
+            name: '水炮',
+            tier: 'high',
+            minLevel: 12,
+            accentColor: '#0284C7',
+            description: '高压水柱横扫全屏待办队列',
+          },
+        ],
+      },
+    ],
+  },
+  'poke-jolteon': {
+    themeId: 'poke-jolteon',
+    stages: [
+      {
+        stageIndex: 0,
+        dexId: 135,
+        name: '雷伊布',
+        badge: '#135 电',
+        accentColor: '#FACC15',
+        evolveLevel: 1,
+        tagline: '伊布电系进化 · 疾驰电芒与锐利颈毛',
+        mouthAnchor: { left: '39%', top: '49%' },
+        skills: [
+          {
+            key: 'electric_mid',
+            name: '电球',
+            tier: 'mid',
+            minLevel: 1,
+            accentColor: '#FACC15',
+            description: '高速凝聚金色电球推进清单',
+          },
+          {
+            key: 'electric_high',
+            name: '十万伏特',
+            tier: 'high',
+            minLevel: 12,
+            accentColor: '#EAB308',
+            description: '极速金色电弧连锁清场',
+          },
+        ],
+      },
+    ],
+  },
+  'poke-flareon': {
+    themeId: 'poke-flareon',
+    stages: [
+      {
+        stageIndex: 0,
+        dexId: 136,
+        name: '火伊布',
+        badge: '#136 火',
+        accentColor: '#F97316',
+        evolveLevel: 1,
+        tagline: '伊布火系进化 · 蓬松赤金火焰围脖',
+        mouthAnchor: { left: '29%', top: '55%' },
+        skills: [
+          {
+            key: 'fire_mid',
+            name: '喷射火焰',
+            tier: 'mid',
+            minLevel: 1,
+            accentColor: '#F97316',
+            description: '炽热火柱点燃每日执行力',
+          },
+          {
+            key: 'fire_high',
+            name: '大字爆炎',
+            tier: 'high',
+            minLevel: 12,
+            accentColor: '#EA580C',
+            description: '盛大炎字烈焰横扫全屏',
+          },
+        ],
+      },
+    ],
+  },
+  'poke-espeon': {
+    themeId: 'poke-espeon',
+    stages: [
+      {
+        stageIndex: 0,
+        dexId: 196,
+        name: '太阳伊布',
+        badge: '#196 超能力',
+        accentColor: '#C084FC',
+        evolveLevel: 1,
+        tagline: '伊布超能进化 · 额间红宝石与分叉长尾',
+        mouthAnchor: { left: '66%', top: '57%' },
+        skills: [
+          {
+            key: 'psychic_low',
+            name: '念力',
+            tier: 'low',
+            minLevel: 1,
+            accentColor: '#C084FC',
+            description: '轻盈紫光涟漪平稳整理思绪',
+          },
+          {
+            key: 'psychic_high',
+            name: '精神强念',
+            tier: 'high',
+            minLevel: 10,
+            accentColor: '#A855F7',
+            description: '爆发超能光环重构待办秩序',
+          },
+        ],
+      },
+    ],
+  },
+  'poke-umbreon': {
+    themeId: 'poke-umbreon',
+    stages: [
+      {
+        stageIndex: 0,
+        dexId: 197,
+        name: '月亮伊布',
+        badge: '#197 恶',
+        accentColor: '#64748B',
+        evolveLevel: 1,
+        tagline: '伊布月夜进化 · 玄黑身躯与发光金环',
+        mouthAnchor: { left: '33%', top: '53%' },
+        skills: [
+          {
+            key: 'dark_high',
+            name: '恶之波动',
+            tier: 'high',
+            minLevel: 1,
+            accentColor: '#818CF8',
+            description: '深邃月夜暗影波纹沉稳推进待办',
+          },
+        ],
+      },
+    ],
+  },
+  'poke-leafeon': {
+    themeId: 'poke-leafeon',
+    stages: [
+      {
+        stageIndex: 0,
+        dexId: 470,
+        name: '叶伊布',
+        badge: '#470 草',
+        accentColor: '#22C55E',
+        evolveLevel: 1,
+        tagline: '伊布草系进化 · 翠绿叶耳与清新草香',
+        mouthAnchor: { left: '30%', top: '54%' },
+        skills: [
+          {
+            key: 'grass_mid',
+            name: '飞叶快刀',
+            tier: 'high',
+            minLevel: 1,
+            accentColor: '#22C55E',
+            description: '翠绿叶刃轻快切割待办清单',
+          },
+        ],
+      },
+    ],
+  },
+  'poke-glaceon': {
+    themeId: 'poke-glaceon',
+    stages: [
+      {
+        stageIndex: 0,
+        dexId: 471,
+        name: '冰伊布',
+        badge: '#471 冰',
+        accentColor: '#22D3EE',
+        evolveLevel: 1,
+        tagline: '伊布冰系进化 · 冰晶双耳与菱形寒纹',
+        mouthAnchor: { left: '28%', top: '49%' },
+        skills: [
+          {
+            key: 'ice_high',
+            name: '冰冻光束',
+            tier: 'high',
+            minLevel: 1,
+            accentColor: '#22D3EE',
+            description: '剔透冰晶射线冷静冻结杂念',
+          },
+        ],
+      },
+    ],
+  },
+  'poke-sylveon': {
+    themeId: 'poke-sylveon',
+    stages: [
+      {
+        stageIndex: 0,
+        dexId: 700,
+        name: '仙子伊布',
+        badge: '#700 妖精',
+        accentColor: '#F472B6',
+        evolveLevel: 1,
+        tagline: '伊布妖精进化 · 蝴蝶结与飘逸缎带触角',
+        mouthAnchor: { left: '22%', top: '54%' },
+        skills: [
+          {
+            key: 'fairy_high',
+            name: '月亮之力',
+            tier: 'high',
+            minLevel: 1,
+            accentColor: '#F472B6',
+            description: '粉金妖精星光温柔守护今日节奏',
           },
         ],
       },
@@ -371,6 +766,156 @@ export const POKEMON_EVOLUTION_LINES: Record<string, PokemonEvolutionLine> = {
           },
         ],
       },
+      {
+        stageIndex: 1,
+        dexId: 176,
+        name: '波克基古',
+        badge: '#176 妖精 / 飞行',
+        accentColor: '#FB7185',
+        evolveLevel: 16,
+        tagline: '幸福使者 · 展翅散播欢乐光辉的幸运伙伴',
+        mouthAnchor: { left: '54%', top: '34%' },
+        skills: [
+          {
+            key: 'fairy_high',
+            name: '魔法闪耀',
+            tier: 'mid',
+            minLevel: 16,
+            accentColor: '#FB7185',
+            description: '绽放柔和星月闪光，轻快梳理待办',
+          },
+        ],
+      },
+      {
+        stageIndex: 2,
+        dexId: 468,
+        name: '波克基斯',
+        badge: '#468 妖精 / 飞行',
+        accentColor: '#F43F5E',
+        evolveLevel: 32,
+        tagline: '祝福之翼 · 乘风翱翔带来灵感与平静',
+        mouthAnchor: { left: '57%', top: '41%' },
+        skills: [
+          {
+            key: 'flying_high',
+            name: '空气斩',
+            tier: 'high',
+            minLevel: 32,
+            accentColor: '#F43F5E',
+            description: '凌厉祝福风刃划破长空，高效清场',
+          },
+        ],
+      },
+    ],
+  },
+  'poke-gyarados': {
+    themeId: 'poke-gyarados',
+    stages: [
+      {
+        stageIndex: 0,
+        dexId: 129,
+        name: '鲤鱼王',
+        badge: '#129 水',
+        accentColor: '#EF4444',
+        evolveLevel: 1,
+        tagline: '跃龙门前 · 勤恳水溅跃蓄力的呆萌小鱼',
+        mouthAnchor: { left: '6%', top: '42%' },
+        skills: [
+          {
+            key: 'water_splash',
+            name: '水溅跃',
+            tier: 'low',
+            minLevel: 1,
+            accentColor: '#38BDF8',
+            description: '奋力扑腾跃起晶莹水花，蓄势待发',
+          },
+        ],
+      },
+      {
+        stageIndex: 1,
+        dexId: 130,
+        name: '暴鲤龙',
+        badge: '#130 水 / 飞行',
+        accentColor: '#0284C7',
+        evolveLevel: 20,
+        tagline: '凶猛海龙 · 乘风破浪的霸气图腾',
+        mouthAnchor: { left: '64%', top: '53%' },
+        skills: [
+          {
+            key: 'hyper_beam',
+            name: '破坏光线',
+            tier: 'high',
+            minLevel: 20,
+            accentColor: '#0284C7',
+            description: '终极破坏光束横扫全场，势不可挡',
+          },
+        ],
+      },
+    ],
+  },
+  'poke-dragonite': {
+    themeId: 'poke-dragonite',
+    stages: [
+      {
+        stageIndex: 0,
+        dexId: 147,
+        name: '迷你龙',
+        badge: '#147 龙',
+        accentColor: '#60A5FA',
+        evolveLevel: 1,
+        tagline: '秘境幼龙 · 灵动游曳的翡翠眼眸小龙',
+        mouthAnchor: { left: '23%', top: '47%' },
+        skills: [
+          {
+            key: 'dragon_low',
+            name: '龙卷风',
+            tier: 'low',
+            minLevel: 1,
+            accentColor: '#60A5FA',
+            description: '卷起轻盈龙系旋风梳理待办队列',
+          },
+        ],
+      },
+      {
+        stageIndex: 1,
+        dexId: 148,
+        name: '哈克龙',
+        badge: '#148 龙',
+        accentColor: '#3B82F6',
+        evolveLevel: 16,
+        tagline: '圣洁长龙 · 颈尾晶珠呼风唤雨的优雅神兽雏形',
+        mouthAnchor: { left: '37%', top: '39%' },
+        skills: [
+          {
+            key: 'dragon_mid',
+            name: '龙息',
+            tier: 'mid',
+            minLevel: 16,
+            accentColor: '#3B82F6',
+            description: '吐出翠蓝龙之吐息贯穿任务舞台',
+          },
+        ],
+      },
+      {
+        stageIndex: 2,
+        dexId: 149,
+        name: '快龙',
+        badge: '#149 龙 / 飞行',
+        accentColor: '#FB923C',
+        evolveLevel: 36,
+        tagline: '初代准神 · 温柔而强大的海洋信使',
+        mouthAnchor: { left: '58%', top: '32%' },
+        skills: [
+          {
+            key: 'dragon_high',
+            name: '流星群',
+            tier: 'high',
+            minLevel: 36,
+            accentColor: '#FB923C',
+            description: '召唤漫天璀璨龙系流星轰击全场',
+          },
+        ],
+      },
     ],
   },
 };
@@ -386,6 +931,9 @@ export function getNextEvolutionStage(
   const line = getEvolutionLine(themeId);
   if (!line || line.stages.length === 0) return undefined;
   const clampedIndex = Math.max(0, Math.min(Math.floor(stageIndex), line.stages.length - 1));
+  if (line.isBranchingEvolution) {
+    return clampedIndex === 0 ? line.stages[1] : undefined;
+  }
   return line.stages[clampedIndex + 1];
 }
 
@@ -399,13 +947,21 @@ export function resolveStageAndSkill(
 
   const clampedIndex = Math.max(0, Math.min(Math.floor(stageIndex), line.stages.length - 1));
   const stage = line.stages[clampedIndex];
-  const nextStage = line.stages[clampedIndex + 1];
+  const branchStages =
+    line.isBranchingEvolution && clampedIndex === 0 ? line.stages.slice(1) : undefined;
+  const nextStage = line.isBranchingEvolution
+    ? clampedIndex === 0
+      ? line.stages[1]
+      : undefined
+    : line.stages[clampedIndex + 1];
   const safeLevel = Math.max(1, Math.floor(level));
   const canEvolve = Boolean(nextStage && safeLevel >= nextStage.evolveLevel);
 
-  const availableSkills = line.stages
-    .slice(0, clampedIndex + 1)
-    .flatMap((s) => s.skills);
+  const availableSkills = line.isBranchingEvolution
+    ? clampedIndex === 0
+      ? stage.skills
+      : [...line.stages[0].skills, ...stage.skills]
+    : line.stages.slice(0, clampedIndex + 1).flatMap((s) => s.skills);
 
   const unlockedSkills = availableSkills.filter((s) => safeLevel >= s.minLevel);
   const skill =
@@ -416,6 +972,7 @@ export function resolveStageAndSkill(
   return {
     stage,
     nextStage,
+    branchStages,
     skill,
     canEvolve,
   };

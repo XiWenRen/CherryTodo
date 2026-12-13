@@ -9,6 +9,7 @@ import { EeveeSwiftCanvas } from './EeveeSwiftCanvas';
 import { PsyduckPsychicCanvas } from './PsyduckPsychicCanvas';
 import { TogepiMetronomeCanvas } from './TogepiMetronomeCanvas';
 import { TIERED_SKILL_CANVAS_MAP } from './skills/TieredSkillCanvases';
+import { EXPANDED_SKILL_CANVAS_MAP } from './skills/ExpandedSkillCanvases';
 
 export interface MetronomeRolledSkill {
   dexId: number;
@@ -25,6 +26,10 @@ export const METRONOME_CANDIDATES: MetronomeRolledSkill[] = [
   { dexId: 7, petName: '杰尼龟', skillName: '水炮', skillKey: 'water_high', accentColor: '#38BDF8' },
   { dexId: 133, petName: '伊布', skillName: '高速星星', skillKey: 'normal_high', accentColor: '#C2855A' },
   { dexId: 54, petName: '可达鸭', skillName: '精神强念', skillKey: 'psychic_high', accentColor: '#A855F7' },
+  { dexId: 149, petName: '快龙', skillName: '流星群', skillKey: 'dragon_high', accentColor: '#FB923C' },
+  { dexId: 130, petName: '暴鲤龙', skillName: '破坏光线', skillKey: 'hyper_beam', accentColor: '#0284C7' },
+  { dexId: 700, petName: '仙子伊布', skillName: '月亮之力', skillKey: 'fairy_high', accentColor: '#F472B6' },
+  { dexId: 471, petName: '冰伊布', skillName: '冰冻光束', skillKey: 'ice_high', accentColor: '#22D3EE' },
 ];
 
 export interface SkillAttackPayload {
@@ -59,13 +64,29 @@ const SKILL_CANVAS_MAP: Record<number, React.ComponentType<SkillCanvasProps>> = 
   7: SquirtleHydroPumpCanvas,
   8: TIERED_SKILL_CANVAS_MAP.water_mid,
   9: SquirtleHydroPumpCanvas,
+  129: EXPANDED_SKILL_CANVAS_MAP.water_splash,
+  130: EXPANDED_SKILL_CANVAS_MAP.hyper_beam,
   133: EeveeSwiftCanvas,
+  134: SquirtleHydroPumpCanvas,
+  135: PikachuThunderboltCanvas,
+  136: CharmanderFireBlastCanvas,
+  147: EXPANDED_SKILL_CANVAS_MAP.dragon_low,
+  148: EXPANDED_SKILL_CANVAS_MAP.dragon_mid,
+  149: EXPANDED_SKILL_CANVAS_MAP.dragon_high,
   54: PsyduckPsychicCanvas,
   175: TogepiMetronomeCanvas,
+  176: EXPANDED_SKILL_CANVAS_MAP.fairy_high,
+  196: PsyduckPsychicCanvas,
+  197: EXPANDED_SKILL_CANVAS_MAP.dark_high,
+  468: EXPANDED_SKILL_CANVAS_MAP.flying_high,
+  470: BulbasaurRazorLeafCanvas,
+  471: EXPANDED_SKILL_CANVAS_MAP.ice_high,
+  700: EXPANDED_SKILL_CANVAS_MAP.fairy_high,
 };
 
 const SKILL_KEY_CANVAS_MAP: Record<string, React.ComponentType<SkillCanvasProps>> = {
   ...TIERED_SKILL_CANVAS_MAP,
+  ...EXPANDED_SKILL_CANVAS_MAP,
   electric_high: PikachuThunderboltCanvas,
   grass_mid: BulbasaurRazorLeafCanvas,
   fire_high: CharmanderFireBlastCanvas,
