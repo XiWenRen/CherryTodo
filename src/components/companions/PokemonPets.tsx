@@ -320,6 +320,81 @@ export const POKEMON_ANIMATION_PACKS: Record<number, PokemonAnimationPack> = {
   470: createStandardPokemonAnimationPack(470),
   471: createStandardPokemonAnimationPack(471),
   700: createStandardPokemonAnimationPack(700),
+  // Part A: 15 promoted comingSoon Pokémon
+  94: createStandardPokemonAnimationPack(94),
+  143: createStandardPokemonAnimationPack(143),
+  150: createStandardPokemonAnimationPack(150),
+  151: createStandardPokemonAnimationPack(151),
+  248: createStandardPokemonAnimationPack(248),
+  251: createStandardPokemonAnimationPack(251),
+  373: createStandardPokemonAnimationPack(373),
+  376: createStandardPokemonAnimationPack(376),
+  385: createStandardPokemonAnimationPack(385),
+  445: createStandardPokemonAnimationPack(445),
+  448: createStandardPokemonAnimationPack(448),
+  490: createStandardPokemonAnimationPack(490),
+  492: createStandardPokemonAnimationPack(492),
+  494: createStandardPokemonAnimationPack(494),
+  648: createStandardPokemonAnimationPack(648),
+  // Part B: 22 new popular Pokémon
+  38: createStandardPokemonAnimationPack(38),
+  39: createStandardPokemonAnimationPack(39),
+  52: createStandardPokemonAnimationPack(52),
+  59: createStandardPokemonAnimationPack(59),
+  79: createStandardPokemonAnimationPack(79),
+  131: createStandardPokemonAnimationPack(131),
+  132: createStandardPokemonAnimationPack(132),
+  144: createStandardPokemonAnimationPack(144),
+  145: createStandardPokemonAnimationPack(145),
+  146: createStandardPokemonAnimationPack(146),
+  212: createStandardPokemonAnimationPack(212),
+  249: createStandardPokemonAnimationPack(249),
+  257: createStandardPokemonAnimationPack(257),
+  258: createStandardPokemonAnimationPack(258),
+  282: createStandardPokemonAnimationPack(282),
+  330: createStandardPokemonAnimationPack(330),
+  359: createStandardPokemonAnimationPack(359),
+  384: createStandardPokemonAnimationPack(384),
+  393: createStandardPokemonAnimationPack(393),
+  571: createStandardPokemonAnimationPack(571),
+  609: createStandardPokemonAnimationPack(609),
+  635: createStandardPokemonAnimationPack(635),
+  // Wave 4: 35 pre-evolution / post-evolution forms
+  37: createStandardPokemonAnimationPack(37),
+  40: createStandardPokemonAnimationPack(40),
+  53: createStandardPokemonAnimationPack(53),
+  55: createStandardPokemonAnimationPack(55),
+  58: createStandardPokemonAnimationPack(58),
+  80: createStandardPokemonAnimationPack(80),
+  92: createStandardPokemonAnimationPack(92),
+  93: createStandardPokemonAnimationPack(93),
+  123: createStandardPokemonAnimationPack(123),
+  174: createStandardPokemonAnimationPack(174),
+  246: createStandardPokemonAnimationPack(246),
+  247: createStandardPokemonAnimationPack(247),
+  255: createStandardPokemonAnimationPack(255),
+  256: createStandardPokemonAnimationPack(256),
+  259: createStandardPokemonAnimationPack(259),
+  260: createStandardPokemonAnimationPack(260),
+  280: createStandardPokemonAnimationPack(280),
+  281: createStandardPokemonAnimationPack(281),
+  328: createStandardPokemonAnimationPack(328),
+  329: createStandardPokemonAnimationPack(329),
+  371: createStandardPokemonAnimationPack(371),
+  372: createStandardPokemonAnimationPack(372),
+  374: createStandardPokemonAnimationPack(374),
+  375: createStandardPokemonAnimationPack(375),
+  394: createStandardPokemonAnimationPack(394),
+  395: createStandardPokemonAnimationPack(395),
+  443: createStandardPokemonAnimationPack(443),
+  444: createStandardPokemonAnimationPack(444),
+  446: createStandardPokemonAnimationPack(446),
+  447: createStandardPokemonAnimationPack(447),
+  570: createStandardPokemonAnimationPack(570),
+  607: createStandardPokemonAnimationPack(607),
+  608: createStandardPokemonAnimationPack(608),
+  633: createStandardPokemonAnimationPack(633),
+  634: createStandardPokemonAnimationPack(634),
 };
 
 function selectSequenceKey(
@@ -702,3 +777,64 @@ export const DragonitePet: React.FC<PokemonPetProps> = (props) => (
 export const DragoniteIcon: React.FC<PokemonIconProps> = (props) => (
   <OfficialPokemonIcon {...props} dexId={147} name="迷你龙" />
 );
+
+function createPokemonCompanionComponents(
+  dexId: number,
+  name: string,
+  accentColor: string
+): { Pet: React.FC<PokemonPetProps>; Icon: React.FC<PokemonIconProps> } {
+  const Pet: React.FC<PokemonPetProps> = (props) => (
+    <OfficialPokemonPet
+      {...props}
+      dexId={dexId}
+      name={name}
+      accentColor={accentColor}
+      animationPack={POKEMON_ANIMATION_PACKS[dexId]}
+    />
+  );
+  const Icon: React.FC<PokemonIconProps> = (props) => (
+    <OfficialPokemonIcon {...props} dexId={dexId} name={name} />
+  );
+  return { Pet, Icon };
+}
+
+// Part A: 15 promoted comingSoon Pokémon (multi-stage lines start at Stage 0)
+export const { Pet: GengarPet, Icon: GengarIcon } = createPokemonCompanionComponents(92, '鬼斯', '#A855F7');
+export const { Pet: SnorlaxPet, Icon: SnorlaxIcon } = createPokemonCompanionComponents(446, '小卡比兽', '#14B8A6');
+export const { Pet: LucarioPet, Icon: LucarioIcon } = createPokemonCompanionComponents(447, '利欧路', '#60A5FA');
+export const { Pet: TyranitarPet, Icon: TyranitarIcon } = createPokemonCompanionComponents(246, '幼基拉斯', '#84CC16');
+export const { Pet: SalamencePet, Icon: SalamenceIcon } = createPokemonCompanionComponents(371, '宝贝龙', '#3B82F6');
+export const { Pet: MetagrossPet, Icon: MetagrossIcon } = createPokemonCompanionComponents(374, '铁哑铃', '#60A5FA');
+export const { Pet: GarchompPet, Icon: GarchompIcon } = createPokemonCompanionComponents(443, '圆陆鲨', '#6366F1');
+export const { Pet: CelebiPet, Icon: CelebiIcon } = createPokemonCompanionComponents(251, '时拉比', '#4ADE80');
+export const { Pet: JirachiPet, Icon: JirachiIcon } = createPokemonCompanionComponents(385, '基拉祈', '#FACC15');
+export const { Pet: ManaphyPet, Icon: ManaphyIcon } = createPokemonCompanionComponents(490, '玛纳霏', '#38BDF8');
+export const { Pet: ShayminPet, Icon: ShayminIcon } = createPokemonCompanionComponents(492, '谢米', '#22C55E');
+export const { Pet: VictiniPet, Icon: VictiniIcon } = createPokemonCompanionComponents(494, '比克提尼', '#FB923C');
+export const { Pet: MeloettaPet, Icon: MeloettaIcon } = createPokemonCompanionComponents(648, '美洛耶塔', '#34D399');
+export const { Pet: MewtwoPet, Icon: MewtwoIcon } = createPokemonCompanionComponents(150, '超梦', '#A855F7');
+export const { Pet: MewPet, Icon: MewIcon } = createPokemonCompanionComponents(151, '梦幻', '#F472B6');
+
+// Part B: 22 new popular Pokémon (multi-stage lines start at Stage 0)
+export const { Pet: NinetalesPet, Icon: NinetalesIcon } = createPokemonCompanionComponents(37, '六尾', '#EA580C');
+export const { Pet: JigglypuffPet, Icon: JigglypuffIcon } = createPokemonCompanionComponents(174, '宝宝丁', '#F9A8D4');
+export const { Pet: MeowthPet, Icon: MeowthIcon } = createPokemonCompanionComponents(52, '喵喵', '#EAB308');
+export const { Pet: ArcaninePet, Icon: ArcanineIcon } = createPokemonCompanionComponents(58, '卡蒂狗', '#F97316');
+export const { Pet: SlowpokePet, Icon: SlowpokeIcon } = createPokemonCompanionComponents(79, '呆呆兽', '#FB7185');
+export const { Pet: LaprasPet, Icon: LaprasIcon } = createPokemonCompanionComponents(131, '拉普拉斯', '#38BDF8');
+export const { Pet: DittoPet, Icon: DittoIcon } = createPokemonCompanionComponents(132, '百变怪', '#C084FC');
+export const { Pet: ScizorPet, Icon: ScizorIcon } = createPokemonCompanionComponents(123, '飞天螳螂', '#22C55E');
+export const { Pet: BlazikenPet, Icon: BlazikenIcon } = createPokemonCompanionComponents(255, '火稚鸡', '#F97316');
+export const { Pet: MudkipPet, Icon: MudkipIcon } = createPokemonCompanionComponents(258, '水跃鱼', '#0EA5E9');
+export const { Pet: GardevoirPet, Icon: GardevoirIcon } = createPokemonCompanionComponents(280, '拉鲁拉丝', '#4ADE80');
+export const { Pet: FlygonPet, Icon: FlygonIcon } = createPokemonCompanionComponents(328, '大颚蚁', '#F59E0B');
+export const { Pet: AbsolPet, Icon: AbsolIcon } = createPokemonCompanionComponents(359, '阿勃梭鲁', '#64748B');
+export const { Pet: PiplupPet, Icon: PiplupIcon } = createPokemonCompanionComponents(393, '波加曼', '#38BDF8');
+export const { Pet: ZoroarkPet, Icon: ZoroarkIcon } = createPokemonCompanionComponents(570, '索罗亚', '#DC2626');
+export const { Pet: ChandelurePet, Icon: ChandelureIcon } = createPokemonCompanionComponents(607, '烛光灵', '#A855F7');
+export const { Pet: HydreigonPet, Icon: HydreigonIcon } = createPokemonCompanionComponents(633, '单首龙', '#4F46E5');
+export const { Pet: ArticunoPet, Icon: ArticunoIcon } = createPokemonCompanionComponents(144, '急冻鸟', '#38BDF8');
+export const { Pet: ZapdosPet, Icon: ZapdosIcon } = createPokemonCompanionComponents(145, '闪电鸟', '#FACC15');
+export const { Pet: MoltresPet, Icon: MoltresIcon } = createPokemonCompanionComponents(146, '火焰鸟', '#F97316');
+export const { Pet: LugiaPet, Icon: LugiaIcon } = createPokemonCompanionComponents(249, '洛奇亚', '#60A5FA');
+export const { Pet: RayquazaPet, Icon: RayquazaIcon } = createPokemonCompanionComponents(384, '烈空坐', '#10B981');

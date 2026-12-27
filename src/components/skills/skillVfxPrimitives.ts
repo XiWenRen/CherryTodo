@@ -103,6 +103,35 @@ export function drawPolyline(ctx: CanvasRenderingContext2D, points: Point[]) {
   ctx.stroke();
 }
 
+export function generateFractalBolt(
+  a: Point,
+  b: Point,
+  displacement: number,
+  generations: number
+): Point[] {
+  let pts: Point[] = [a, b];
+  let disp = displacement;
+  for (let g = 0; g < generations; g++) {
+    const next: Point[] = [pts[0]];
+    for (let i = 0; i < pts.length - 1; i++) {
+      const p0 = pts[i];
+      const p1 = pts[i + 1];
+      const mx = (p0.x + p1.x) * 0.5;
+      const my = (p0.y + p1.y) * 0.5;
+      const dx = p1.x - p0.x;
+      const dy = p1.y - p0.y;
+      const len = Math.hypot(dx, dy) || 1;
+      const nx = -dy / len;
+      const ny = dx / len;
+      const offset = (Math.random() - 0.5) * 2 * disp;
+      next.push({ x: mx + nx * offset, y: my + ny * offset }, p1);
+    }
+    pts = next;
+    disp *= 0.54;
+  }
+  return pts;
+}
+
 export function drawTaperedBeam(
   ctx: CanvasRenderingContext2D,
   a: Point,
@@ -618,6 +647,208 @@ function createFeatherSprite(size: number): HTMLCanvasElement {
   return c;
 }
 
+function createRockShardSprite(size: number): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d');
+  if (!ctx) return c;
+  const cx = size * 0.5;
+  const cy = size * 0.5;
+  const grad = ctx.createLinearGradient(cx - size * 0.25, cy - size * 0.4, cx + size * 0.25, cy + size * 0.4);
+  grad.addColorStop(0, '#E7E5E4');
+  grad.addColorStop(0.45, '#78716C');
+  grad.addColorStop(1, '#292524');
+
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.moveTo(cx, cy - size * 0.44);
+  ctx.lineTo(cx + size * 0.24, cy - size * 0.05);
+  ctx.lineTo(cx + size * 0.16, cy + size * 0.42);
+  ctx.lineTo(cx - size * 0.18, cy + size * 0.40);
+  ctx.lineTo(cx - size * 0.26, cy - size * 0.02);
+  ctx.closePath();
+  ctx.fill();
+
+  // Lit left facet
+  ctx.fillStyle = 'rgba(255, 251, 235, 0.35)';
+  ctx.beginPath();
+  ctx.moveTo(cx, cy - size * 0.44);
+  ctx.lineTo(cx - size * 0.26, cy - size * 0.02);
+  ctx.lineTo(cx - size * 0.02, cy + size * 0.41);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.strokeStyle = 'rgba(163, 230, 53, 0.45)';
+  ctx.lineWidth = Math.max(1, size * 0.025);
+  ctx.beginPath();
+  ctx.moveTo(cx, cy - size * 0.44);
+  ctx.lineTo(cx - size * 0.02, cy + size * 0.41);
+  ctx.stroke();
+  return c;
+}
+
+function createGoldCoinSprite(size: number): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d');
+  if (!ctx) return c;
+  const cx = size * 0.5;
+  const cy = size * 0.5;
+
+  const halo = ctx.createRadialGradient(cx, cy, 0, cx, cy, size * 0.5);
+  halo.addColorStop(0, 'rgba(254, 240, 138, 0.72)');
+  halo.addColorStop(1, 'rgba(234, 179, 8, 0)');
+  ctx.fillStyle = halo;
+  ctx.fillRect(0, 0, size, size);
+
+  const grad = ctx.createLinearGradient(cx - size * 0.24, cy - size * 0.36, cx + size * 0.24, cy + size * 0.36);
+  grad.addColorStop(0, '#FEF9C3');
+  grad.addColorStop(0.45, '#FACC15');
+  grad.addColorStop(1, '#B45309');
+
+  ctx.fillStyle = grad;
+  ctx.strokeStyle = '#FEF08A';
+  ctx.lineWidth = Math.max(1.2, size * 0.035);
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, size * 0.24, size * 0.34, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Koban horizontal ridges
+  ctx.strokeStyle = 'rgba(180, 83, 9, 0.5)';
+  ctx.lineWidth = Math.max(1, size * 0.028);
+  for (let i = -1; i <= 1; i++) {
+    ctx.beginPath();
+    ctx.moveTo(cx - size * 0.14, cy + i * size * 0.11);
+    ctx.lineTo(cx + size * 0.14, cy + i * size * 0.11);
+    ctx.stroke();
+  }
+  return c;
+}
+
+function createEmeraldLeafSprite(size: number): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d');
+  if (!ctx) return c;
+  const cx = size * 0.5;
+  const cy = size * 0.5;
+
+  const grad = ctx.createLinearGradient(cx - size * 0.28, cy - size * 0.35, cx + size * 0.28, cy + size * 0.35);
+  grad.addColorStop(0, '#BBF7D0');
+  grad.addColorStop(0.45, '#22C55E');
+  grad.addColorStop(1, '#14532D');
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.moveTo(cx, cy - size * 0.42);
+  ctx.quadraticCurveTo(cx + size * 0.32, cy - size * 0.04, cx, cy + size * 0.42);
+  ctx.quadraticCurveTo(cx - size * 0.32, cy - size * 0.04, cx, cy - size * 0.42);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.strokeStyle = '#DCFCE7';
+  ctx.lineWidth = Math.max(1, size * 0.04);
+  ctx.beginPath();
+  ctx.moveTo(cx, cy - size * 0.34);
+  ctx.lineTo(cx, cy + size * 0.34);
+  ctx.stroke();
+  return c;
+}
+
+function createSakuraPetalSprite(size: number): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d');
+  if (!ctx) return c;
+  const cx = size * 0.5;
+  const cy = size * 0.5;
+
+  const grad = ctx.createRadialGradient(cx, cy - size * 0.1, 1, cx, cy, size * 0.42);
+  grad.addColorStop(0, '#FFFFFF');
+  grad.addColorStop(0.45, '#FBCFE8');
+  grad.addColorStop(1, '#EC4899');
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.moveTo(cx, cy + size * 0.34);
+  ctx.quadraticCurveTo(cx - size * 0.34, cy, cx - size * 0.14, cy - size * 0.32);
+  ctx.lineTo(cx, cy - size * 0.18);
+  ctx.lineTo(cx + size * 0.14, cy - size * 0.32);
+  ctx.quadraticCurveTo(cx + size * 0.34, cy, cx, cy + size * 0.34);
+  ctx.closePath();
+  ctx.fill();
+  return c;
+}
+
+function createMusicNoteSprite(size: number): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d');
+  if (!ctx) return c;
+  const cx = size * 0.5;
+  const cy = size * 0.5;
+
+  const halo = ctx.createRadialGradient(cx, cy, 0, cx, cy, size * 0.48);
+  halo.addColorStop(0, 'rgba(255, 255, 255, 0.92)');
+  halo.addColorStop(0.45, 'rgba(244, 114, 182, 0.55)');
+  halo.addColorStop(1, 'rgba(52, 211, 153, 0)');
+  ctx.fillStyle = halo;
+  ctx.fillRect(0, 0, size, size);
+
+  ctx.fillStyle = '#FFFFFF';
+  ctx.beginPath();
+  ctx.ellipse(cx - size * 0.1, cy + size * 0.22, size * 0.14, size * 0.1, -0.3, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.strokeStyle = '#FFFFFF';
+  ctx.lineWidth = Math.max(2, size * 0.065);
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(cx + size * 0.02, cy + size * 0.20);
+  ctx.lineTo(cx + size * 0.02, cy - size * 0.28);
+  ctx.quadraticCurveTo(cx + size * 0.26, cy - size * 0.22, cx + size * 0.22, cy - size * 0.02);
+  ctx.stroke();
+  return c;
+}
+
+function createVoidOrbSprite(size: number): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d');
+  if (!ctx) return c;
+  const cx = size * 0.5;
+  const cy = size * 0.5;
+  const r = size * 0.34;
+
+  const halo = ctx.createRadialGradient(cx, cy, r * 0.55, cx, cy, size * 0.5);
+  halo.addColorStop(0, 'rgba(168, 85, 247, 0.95)');
+  halo.addColorStop(0.5, 'rgba(126, 34, 206, 0.65)');
+  halo.addColorStop(1, 'rgba(49, 16, 88, 0)');
+  ctx.fillStyle = halo;
+  ctx.fillRect(0, 0, size, size);
+
+  const core = ctx.createRadialGradient(cx - r * 0.2, cy - r * 0.2, r * 0.05, cx, cy, r);
+  core.addColorStop(0, '#3B0764');
+  core.addColorStop(0.55, '#0F0424');
+  core.addColorStop(1, '#02000A');
+  ctx.fillStyle = core;
+  ctx.beginPath();
+  ctx.arc(cx, cy, r * 0.92, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.strokeStyle = 'rgba(216, 180, 254, 0.9)';
+  ctx.lineWidth = Math.max(1.5, size * 0.035);
+  ctx.beginPath();
+  ctx.arc(cx, cy, r * 0.94, 0, Math.PI * 2);
+  ctx.stroke();
+  return c;
+}
+
 // ---------------------------------------------------------------------------
 // Singleton Atlas
 // ---------------------------------------------------------------------------
@@ -631,6 +862,8 @@ export interface VfxSpriteAtlas {
   tealGlow: HTMLCanvasElement;
   indigoGlow: HTMLCanvasElement;
   cyanGlow: HTMLCanvasElement;
+  cobaltGlow: HTMLCanvasElement;
+  magentaGlow: HTMLCanvasElement;
   frostGlow: HTMLCanvasElement;
   pinkMoonGlow: HTMLCanvasElement;
   skyGlow: HTMLCanvasElement;
@@ -653,6 +886,12 @@ export interface VfxSpriteAtlas {
   aquaBubble: HTMLCanvasElement;
   splashPlume: HTMLCanvasElement;
   feather: HTMLCanvasElement;
+  rockShard: HTMLCanvasElement;
+  goldCoin: HTMLCanvasElement;
+  emeraldLeaf: HTMLCanvasElement;
+  sakuraPetal: HTMLCanvasElement;
+  musicNote: HTMLCanvasElement;
+  voidOrb: HTMLCanvasElement;
 }
 
 let cachedAtlas: VfxSpriteAtlas | null = null;
@@ -668,6 +907,8 @@ export function getVfxSpriteAtlas(): VfxSpriteAtlas {
     tealGlow: createGlowSprite(96, 'rgba(240, 253, 250, 0.95)', 'rgba(45, 212, 191, 0.62)', 'rgba(13, 148, 136, 0.14)'),
     indigoGlow: createGlowSprite(96, 'rgba(224, 231, 255, 0.94)', 'rgba(99, 102, 241, 0.60)', 'rgba(55, 48, 163, 0.16)'),
     cyanGlow: createGlowSprite(96, 'rgba(236, 254, 255, 0.96)', 'rgba(34, 211, 238, 0.62)', 'rgba(8, 145, 178, 0.14)'),
+    cobaltGlow: createGlowSprite(96, 'rgba(239, 246, 255, 0.98)', 'rgba(59, 130, 246, 0.68)', 'rgba(29, 78, 216, 0.18)'),
+    magentaGlow: createGlowSprite(96, 'rgba(253, 244, 255, 0.98)', 'rgba(217, 70, 239, 0.65)', 'rgba(134, 25, 143, 0.18)'),
     frostGlow: createGlowSprite(96, 'rgba(255, 255, 255, 0.98)', 'rgba(103, 232, 249, 0.64)', 'rgba(59, 130, 246, 0.15)'),
     pinkMoonGlow: createGlowSprite(112, 'rgba(255, 250, 252, 0.98)', 'rgba(244, 114, 182, 0.62)', 'rgba(251, 191, 36, 0.18)'),
     skyGlow: createGlowSprite(96, 'rgba(255, 255, 255, 0.95)', 'rgba(125, 211, 252, 0.58)', 'rgba(56, 189, 248, 0.12)'),
@@ -702,6 +943,12 @@ export function getVfxSpriteAtlas(): VfxSpriteAtlas {
     aquaBubble: createBubbleSprite(48),
     splashPlume: createSplashPlumeSprite(96),
     feather: createFeatherSprite(56),
+    rockShard: createRockShardSprite(64),
+    goldCoin: createGoldCoinSprite(56),
+    emeraldLeaf: createEmeraldLeafSprite(56),
+    sakuraPetal: createSakuraPetalSprite(48),
+    musicNote: createMusicNoteSprite(56),
+    voidOrb: createVoidOrbSprite(96),
   };
   return cachedAtlas;
 }
