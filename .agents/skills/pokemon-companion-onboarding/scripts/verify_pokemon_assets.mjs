@@ -94,7 +94,7 @@ const hasCry = audioExts.some((ext) => fs.existsSync(path.join(audioDir, `${dexI
 const codeChecks = [
   { file: 'src/components/companions/PokemonPets.tsx', pattern: new RegExp(`createStandardPokemonAnimationPack\\(${dexId}\\)`) },
   { file: 'src/plugins/skins/packs/PokemonSkins.tsx', pattern: new RegExp(`dexId:\\s*${dexId}\\b`) },
-  { file: 'src/components/PokemonSkillAttackOverlay.tsx', pattern: new RegExp(`\\b${dexId}:\\s*\\w+Canvas`) },
+  { file: 'src/components/PokemonSkillAttackOverlay.tsx', pattern: new RegExp(`\\b${dexId}:\\s*(?:\\w+Canvas|EXPANDED_SKILL_CANVAS_MAP\\.|TIERED_SKILL_CANVAS_MAP\\.)`) },
   { file: 'src/utils/pokemonAudio.ts', pattern: new RegExp(`\\b${dexId}:\\s*\\{`) },
 ];
 for (const check of codeChecks) {

@@ -36,6 +36,43 @@ import {
   GyaradosIcon,
   DragonitePet,
   DragoniteIcon,
+  GengarPet, GengarIcon,
+  SnorlaxPet, SnorlaxIcon,
+  LucarioPet, LucarioIcon,
+  TyranitarPet, TyranitarIcon,
+  SalamencePet, SalamenceIcon,
+  MetagrossPet, MetagrossIcon,
+  GarchompPet, GarchompIcon,
+  CelebiPet, CelebiIcon,
+  JirachiPet, JirachiIcon,
+  ManaphyPet, ManaphyIcon,
+  ShayminPet, ShayminIcon,
+  VictiniPet, VictiniIcon,
+  MeloettaPet, MeloettaIcon,
+  MewtwoPet, MewtwoIcon,
+  MewPet, MewIcon,
+  NinetalesPet, NinetalesIcon,
+  JigglypuffPet, JigglypuffIcon,
+  MeowthPet, MeowthIcon,
+  ArcaninePet, ArcanineIcon,
+  SlowpokePet, SlowpokeIcon,
+  LaprasPet, LaprasIcon,
+  DittoPet, DittoIcon,
+  ScizorPet, ScizorIcon,
+  BlazikenPet, BlazikenIcon,
+  MudkipPet, MudkipIcon,
+  GardevoirPet, GardevoirIcon,
+  FlygonPet, FlygonIcon,
+  AbsolPet, AbsolIcon,
+  PiplupPet, PiplupIcon,
+  ZoroarkPet, ZoroarkIcon,
+  ChandelurePet, ChandelureIcon,
+  HydreigonPet, HydreigonIcon,
+  ArticunoPet, ArticunoIcon,
+  ZapdosPet, ZapdosIcon,
+  MoltresPet, MoltresIcon,
+  LugiaPet, LugiaIcon,
+  RayquazaPet, RayquazaIcon,
   OfficialPokemonIcon,
   OfficialPokemonPet,
   POKEMON_ANIMATION_PACKS,
@@ -279,7 +316,7 @@ export const PsyduckSkin = makePokemonTheme({
   badge: '#054 水',
   rarityTier: 'common',
   tagline: '呆萌抱头 · 触发金色念力波纹的治愈鸭',
-  description: '2D 平涂动画可达鸭，抱头呆望自带喜感，投喂或磁吸靠近时激发金色念力涟漪。',
+  description: '可达鸭（念力/精神强念）→ 20 级哥达鸭（冲浪）。',
   accentColor: '#F59E0B',
   dexId: 54,
   skillName: '念力',
@@ -465,165 +502,270 @@ export const DragoniteSkin = makePokemonTheme({
   Icon: DragoniteIcon,
 });
 
-const COMING_SOON_PRESET_SPECS: ComingSoonPokemonConfig[] = [
-  // 普通（人气伙伴）
-  {
-    id: 'poke-gengar',
-    dexId: 94,
-    name: '耿鬼',
-    badge: '#094 幽灵 / 毒',
-    rarityTier: 'common',
-    accentColor: '#8B5CF6',
-    tagline: '暗影顽童 · 标志性邪魅笑脸',
-    description: '已收录官方图鉴矢量造型，专属动作与技能特效即将到来。',
-  },
-  {
-    id: 'poke-snorlax',
-    dexId: 143,
-    name: '卡比兽',
-    badge: '#143 一般',
-    rarityTier: 'common',
-    accentColor: '#0D9488',
-    tagline: '嗜睡巨兽 · 吃饱就睡的治愈担当',
-    description: '已收录官方图鉴矢量造型，专属动作与技能特效即将到来。',
-  },
-  {
-    id: 'poke-lucario',
-    dexId: 448,
-    name: '路卡利欧',
-    badge: '#448 格斗 / 钢',
-    rarityTier: 'common',
-    accentColor: '#3B82F6',
-    tagline: '波导勇者 · 冷静沉着的自律武者',
-    description: '已收录官方图鉴矢量造型，专属动作与技能特效即将到来。',
-  },
+// Part A: 15 promoted comingSoon Pokémon (multi-stage lines start at Stage 0)
+export const GengarSkin = makePokemonTheme({
+  id: 'poke-gengar', name: '鬼斯', badge: '#092 幽灵 / 毒', rarityTier: 'common',
+  tagline: '暗影初现 · 飘忽毒雾中的灵动幽魂',
+  description: '完整三段进化线：鬼斯（黑夜魔影）→ 16 级鬼斯通（恶之波动）→ 32 级耿鬼（暗影球）！',
+  accentColor: '#A855F7', dexId: 92, skillName: '黑夜魔影', skillKey: 'psychic_low',
+  mouthAnchor: { left: '50%', top: '52%' }, Pet: GengarPet, Icon: GengarIcon,
+});
+export const SnorlaxSkin = makePokemonTheme({
+  id: 'poke-snorlax', name: '小卡比兽', badge: '#446 一般', rarityTier: 'common',
+  tagline: '贪吃宝宝 · 元气满满的小小大胃王',
+  description: '完整进化线：小卡比兽（撞击）→ 20 级卡比兽（终极冲击）！',
+  accentColor: '#14B8A6', dexId: 446, skillName: '撞击', skillKey: 'normal_low',
+  mouthAnchor: { left: '50%', top: '38%' }, Pet: SnorlaxPet, Icon: SnorlaxIcon,
+});
+export const LucarioSkin = makePokemonTheme({
+  id: 'poke-lucario', name: '利欧路', badge: '#447 格斗', rarityTier: 'common',
+  tagline: '波导雏形 · 敏锐灵动的自律小狼',
+  description: '完整进化线：利欧路（电光一闪）→ 20 级路卡利欧（波导弹）！',
+  accentColor: '#60A5FA', dexId: 447, skillName: '电光一闪', skillKey: 'normal_low',
+  mouthAnchor: { left: '48%', top: '34%' }, Pet: LucarioPet, Icon: LucarioIcon,
+});
+export const TyranitarSkin = makePokemonTheme({
+  id: 'poke-tyranitar', name: '幼基拉斯', badge: '#246 岩石 / 地面', rarityTier: 'pseudo_legendary',
+  tagline: '山岳幼兽 · 啃食土石积蓄巨力的萌岩龙',
+  description: '城都准神三段进化线：幼基拉斯（咬住）→ 20 级沙基拉斯（岩崩）→ 36 级班基拉斯（尖石攻击）！',
+  accentColor: '#84CC16', dexId: 246, skillName: '咬住', skillKey: 'normal_low',
+  mouthAnchor: { left: '48%', top: '34%' }, Pet: TyranitarPet, Icon: TyranitarIcon,
+});
+export const SalamenceSkin = makePokemonTheme({
+  id: 'poke-salamence', name: '宝贝龙', badge: '#371 龙', rarityTier: 'pseudo_legendary',
+  tagline: '追梦幼龙 · 渴望翱翔蓝天的小小石首龙',
+  description: '丰缘准神三段进化线：宝贝龙（龙卷风）→ 20 级甲壳龙（龙息）→ 36 级暴飞龙（流星群）！',
+  accentColor: '#3B82F6', dexId: 371, skillName: '龙卷风', skillKey: 'dragon_low',
+  mouthAnchor: { left: '46%', top: '36%' }, Pet: SalamencePet, Icon: SalamenceIcon,
+});
+export const MetagrossSkin = makePokemonTheme({
+  id: 'poke-metagross', name: '铁哑铃', badge: '#374 钢 / 超能力', rarityTier: 'pseudo_legendary',
+  tagline: '磁力核心 · 浮空校准目标的银蓝幼体',
+  description: '丰缘准神三段进化线：铁哑铃（猛撞）→ 20 级金属怪（意念头锤）→ 36 级巨金怪（彗星拳）！',
+  accentColor: '#60A5FA', dexId: 374, skillName: '猛撞', skillKey: 'normal_low',
+  mouthAnchor: { left: '36%', top: '42%' }, Pet: MetagrossPet, Icon: MetagrossIcon,
+});
+export const GarchompSkin = makePokemonTheme({
+  id: 'poke-garchomp', name: '圆陆鲨', badge: '#443 龙 / 地面', rarityTier: 'pseudo_legendary',
+  tagline: '地底萌鲨 · 爱咬东西的元气小地龙',
+  description: '神奥准神三段进化线：圆陆鲨（龙卷风）→ 20 级尖牙陆鲨（龙息）→ 36 级烈咬陆鲨（地震）！',
+  accentColor: '#6366F1', dexId: 443, skillName: '龙卷风', skillKey: 'dragon_low',
+  mouthAnchor: { left: '48%', top: '44%' }, Pet: GarchompPet, Icon: GarchompIcon,
+});
+export const CelebiSkin = makePokemonTheme({
+  id: 'poke-celebi', name: '时拉比', badge: '#251 超能力 / 草', rarityTier: 'sub_legendary',
+  tagline: '森林妖精 · 穿梭时空的翠绿飞叶风暴',
+  description: '2D 平涂动画时拉比，轻盈双翼洒下飞叶风暴与希望之光。',
+  accentColor: '#4ADE80', dexId: 251, skillName: '飞叶风暴', skillKey: 'grass_seedflare',
+  mouthAnchor: { left: '48%', top: '36%' }, Pet: CelebiPet, Icon: CelebiIcon,
+});
+export const JirachiSkin = makePokemonTheme({
+  id: 'poke-jirachi', name: '基拉祈', badge: '#385 钢 / 超能力', rarityTier: 'sub_legendary',
+  tagline: '千年祈愿星 · 降下璀璨星光的破灭之愿',
+  description: '2D 平涂动画基拉祈，召唤金色星柱照亮并清空今日待办。',
+  accentColor: '#FACC15', dexId: 385, skillName: '破灭之愿', skillKey: 'steel_doomdesire',
+  mouthAnchor: { left: '50%', top: '44%' }, Pet: JirachiPet, Icon: JirachiIcon,
+});
+export const ManaphySkin = makePokemonTheme({
+  id: 'poke-manaphy', name: '玛纳霏', badge: '#490 水', rarityTier: 'sub_legendary',
+  tagline: '沧海王子 · 澄澈蓝身掀起澎湃巨浪',
+  description: '2D 平涂动画玛纳霏，唤起层叠浪花冲浪洗刷一切杂念。',
+  accentColor: '#38BDF8', dexId: 490, skillName: '冲浪', skillKey: 'water_surf',
+  mouthAnchor: { left: '50%', top: '48%' }, Pet: ManaphyPet, Icon: ManaphyIcon,
+});
+export const ShayminSkin = makePokemonTheme({
+  id: 'poke-shaymin', name: '谢米', badge: '#492 草', rarityTier: 'sub_legendary',
+  tagline: '感恩花刺猬 · 绽放种子闪光的治愈团子',
+  description: '2D 平涂动画谢米，用碧绿花瓣与耀眼闪光净空任务列表。',
+  accentColor: '#22C55E', dexId: 492, skillName: '种子闪光', skillKey: 'grass_seedflare',
+  mouthAnchor: { left: '44%', top: '52%' }, Pet: ShayminPet, Icon: ShayminIcon,
+});
+export const VictiniSkin = makePokemonTheme({
+  id: 'poke-victini', name: '比克提尼', badge: '#494 超能力 / 火', rarityTier: 'sub_legendary',
+  tagline: '胜利之星 · 燃起 V 热焰带来满满好运',
+  description: '2D 平涂动画比克提尼，炽烈 V 字炎刃助你势如破竹。',
+  accentColor: '#FB923C', dexId: 494, skillName: 'V热焰', skillKey: 'fire_vcreate',
+  mouthAnchor: { left: '50%', top: '40%' }, Pet: VictiniPet, Icon: VictiniIcon,
+});
+export const MeloettaSkin = makePokemonTheme({
+  id: 'poke-meloetta', name: '美洛耶塔', badge: '#648 一般 / 超能力', rarityTier: 'sub_legendary',
+  tagline: '旋律精灵 · 吟唱古老之歌的五线谱歌姬',
+  description: '2D 平涂动画美洛耶塔，跃动音符与乐谱光带轻柔梳理节奏。',
+  accentColor: '#34D399', dexId: 648, skillName: '古老之歌', skillKey: 'sound_relicsong',
+  mouthAnchor: { left: '48%', top: '34%' }, Pet: MeloettaPet, Icon: MeloettaIcon,
+});
+export const MewtwoSkin = makePokemonTheme({
+  id: 'poke-mewtwo', name: '超梦', badge: '#150 超能力', rarityTier: 'legendary',
+  tagline: '传说基因 · 压倒性的精神击破念力',
+  description: '2D 平涂动画超梦，释放紫晶精神击破瞬间重组任务秩序。',
+  accentColor: '#A855F7', dexId: 150, skillName: '精神击破', skillKey: 'psychic_psystrike',
+  mouthAnchor: { left: '48%', top: '24%' }, Pet: MewtwoPet, Icon: MewtwoIcon,
+});
+export const MewSkin = makePokemonTheme({
+  id: 'poke-mew', name: '梦幻', badge: '#151 超能力', rarityTier: 'legendary',
+  tagline: '万灵始祖 · 绽放起源超新星的奇迹幻兽',
+  description: '2D 平涂动画梦幻，粉金彩虹超新星照耀全屏带来无限灵感。',
+  accentColor: '#F472B6', dexId: 151, skillName: '起源超新星', skillKey: 'psychic_genesis',
+  mouthAnchor: { left: '48%', top: '34%' }, Pet: MewPet, Icon: MewIcon,
+});
 
-  // 准神（600 种族值）
-  {
-    id: 'poke-tyranitar',
-    dexId: 248,
-    name: '班基拉斯',
-    badge: '#248 岩石 / 恶',
-    rarityTier: 'pseudo_legendary',
-    accentColor: '#65A30D',
-    tagline: '城都准神 · 震动山岳的铠甲巨兽',
-    description: '已收录官方图鉴矢量造型，专属动作与技能特效即将到来。',
-  },
-  {
-    id: 'poke-salamence',
-    dexId: 373,
-    name: '暴飞龙',
-    badge: '#373 龙 / 飞行',
-    rarityTier: 'pseudo_legendary',
-    accentColor: '#EF4444',
-    tagline: '丰缘准神 · 展翼翱翔天际的赤蓝巨龙',
-    description: '已收录官方图鉴矢量造型，专属动作与技能特效即将到来。',
-  },
-  {
-    id: 'poke-metagross',
-    dexId: 376,
-    name: '巨金怪',
-    badge: '#376 钢 / 超能力',
-    rarityTier: 'pseudo_legendary',
-    accentColor: '#60A5FA',
-    tagline: '丰缘准神 · 超高速演算的钢铁重甲',
-    description: '已收录官方图鉴矢量造型，专属动作与技能特效即将到来。',
-  },
-  {
-    id: 'poke-garchomp',
-    dexId: 445,
-    name: '烈咬陆鲨',
-    badge: '#445 龙 / 地面',
-    rarityTier: 'pseudo_legendary',
-    accentColor: '#6366F1',
-    tagline: '神奥准神 · 音速掠空的陆地鲨龙',
-    description: '已收录官方图鉴矢量造型，专属动作与技能特效即将到来。',
-  },
+// Part B: 22 new popular Pokémon (multi-stage lines start at Stage 0)
+export const NinetalesSkin = makePokemonTheme({
+  id: 'poke-ninetales', name: '六尾', badge: '#037 火', rarityTier: 'common',
+  tagline: '暖狐初啼 · 六条卷尾燃起温柔火花',
+  description: '完整进化线：六尾（火花）→ 18 级九尾（鬼火）！',
+  accentColor: '#EA580C', dexId: 37, skillName: '火花', skillKey: 'fire_low',
+  mouthAnchor: { left: '36%', top: '38%' }, Pet: NinetalesPet, Icon: NinetalesIcon,
+});
+export const JigglypuffSkin = makePokemonTheme({
+  id: 'poke-jigglypuff', name: '宝宝丁', badge: '#174 一般 / 妖精', rarityTier: 'common',
+  tagline: '软萌气球 · Q弹摇摆的粉嫩小宝宝',
+  description: '完整三段进化线：宝宝丁（拍击）→ 12 级胖丁（唱歌）→ 26 级胖可丁（魅惑之声）！',
+  accentColor: '#F9A8D4', dexId: 174, skillName: '拍击', skillKey: 'normal_low',
+  mouthAnchor: { left: '50%', top: '56%' }, Pet: JigglypuffPet, Icon: JigglypuffIcon,
+});
+export const MeowthSkin = makePokemonTheme({
+  id: 'poke-meowth', name: '喵喵', badge: '#052 一般', rarityTier: 'common',
+  tagline: '金币招财猫 · 撒满屏幕的闪亮聚宝功',
+  description: '完整进化线：喵喵（聚宝功）→ 20 级猫老大（终极冲击）！',
+  accentColor: '#EAB308', dexId: 52, skillName: '聚宝功', skillKey: 'normal_payday',
+  mouthAnchor: { left: '48%', top: '34%' }, Pet: MeowthPet, Icon: MeowthIcon,
+});
+export const ArcanineSkin = makePokemonTheme({
+  id: 'poke-arcanine', name: '卡蒂狗', badge: '#058 火', rarityTier: 'common',
+  tagline: '忠诚火犬 · 元气摇尾喷吐小簇火花',
+  description: '完整进化线：卡蒂狗（火花）→ 18 级风速狗（闪焰冲锋）！',
+  accentColor: '#F97316', dexId: 58, skillName: '火花', skillKey: 'fire_low',
+  mouthAnchor: { left: '38%', top: '36%' }, Pet: ArcaninePet, Icon: ArcanineIcon,
+});
+export const SlowpokeSkin = makePokemonTheme({
+  id: 'poke-slowpoke', name: '呆呆兽', badge: '#079 水 / 超能力', rarityTier: 'common',
+  tagline: '佛系萌物 · 慢半拍却超治愈的水边伙伴',
+  description: '完整进化线：呆呆兽（水枪）→ 20 级呆壳兽（冲浪）！',
+  accentColor: '#FB7185', dexId: 79, skillName: '水枪', skillKey: 'water_low',
+  mouthAnchor: { left: '28%', top: '52%' }, Pet: SlowpokePet, Icon: SlowpokeIcon,
+});
+export const LaprasSkin = makePokemonTheme({
+  id: 'poke-lapras', name: '拉普拉斯', badge: '#131 水 / 冰', rarityTier: 'common',
+  tagline: '海洋乘骑 · 温柔召唤晶莹暴风雪',
+  description: '2D 平涂动画拉普拉斯，清冽冰风吹散躁动让你保持冷静。',
+  accentColor: '#38BDF8', dexId: 131, skillName: '暴风雪', skillKey: 'ice_blizzard',
+  mouthAnchor: { left: '32%', top: '28%' }, Pet: LaprasPet, Icon: LaprasIcon,
+});
+export const DittoSkin = makePokemonTheme({
+  id: 'poke-ditto', name: '百变怪', badge: '#132 一般', rarityTier: 'common',
+  tagline: '果冻萌团 · 绚丽星彩的软萌变身',
+  description: '2D 平涂动画百变怪，Q弹果冻身躯炸开粉紫幻彩星雨。',
+  accentColor: '#C084FC', dexId: 132, skillName: '变身', skillKey: 'normal_transform',
+  mouthAnchor: { left: '50%', top: '50%' }, Pet: DittoPet, Icon: DittoIcon,
+});
+export const ScizorSkin = makePokemonTheme({
+  id: 'poke-scizor', name: '飞天螳螂', badge: '#123 虫 / 飞行', rarityTier: 'common',
+  tagline: '翡翠剑客 · 疾风双镰挥出锐利空气斩',
+  description: '完整进化线：飞天螳螂（空气斩）→ 20 级巨钳螳螂（子弹拳）！',
+  accentColor: '#22C55E', dexId: 123, skillName: '空气斩', skillKey: 'flying_high',
+  mouthAnchor: { left: '44%', top: '28%' }, Pet: ScizorPet, Icon: ScizorIcon,
+});
+export const BlazikenSkin = makePokemonTheme({
+  id: 'poke-blaziken', name: '火稚鸡', badge: '#255 火', rarityTier: 'common',
+  tagline: '丰缘火雏 · 暖乎乎的小绒球喷出火花',
+  description: '丰缘御三家三段进化线：火稚鸡（火花）→ 16 级力壮鸡（喷射火焰）→ 36 级火焰鸡（火焰踢）！',
+  accentColor: '#F97316', dexId: 255, skillName: '火花', skillKey: 'fire_low',
+  mouthAnchor: { left: '50%', top: '38%' }, Pet: BlazikenPet, Icon: BlazikenIcon,
+});
+export const MudkipSkin = makePokemonTheme({
+  id: 'poke-mudkip', name: '水跃鱼', badge: '#258 水', rarityTier: 'common',
+  tagline: '丰缘元气 · 呆萌鳍耳射出清澈水枪',
+  description: '丰缘御三家三段进化线：水跃鱼（水枪）→ 16 级沼跃鱼（水之波动）→ 36 级巨沼怪（浊流）！',
+  accentColor: '#0EA5E9', dexId: 258, skillName: '水枪', skillKey: 'water_low',
+  mouthAnchor: { left: '40%', top: '42%' }, Pet: MudkipPet, Icon: MudkipIcon,
+});
+export const GardevoirSkin = makePokemonTheme({
+  id: 'poke-gardevoir', name: '拉鲁拉丝', badge: '#280 超能力 / 妖精', rarityTier: 'common',
+  tagline: '心灵幼灵 · 敏锐感知情绪的翠绿念力',
+  description: '完整三段进化线：拉鲁拉丝（念力）→ 16 级奇鲁莉安（魔法闪耀）→ 30 级沙奈朵（精神击破）！',
+  accentColor: '#4ADE80', dexId: 280, skillName: '念力', skillKey: 'psychic_low',
+  mouthAnchor: { left: '50%', top: '38%' }, Pet: GardevoirPet, Icon: GardevoirIcon,
+});
+export const FlygonSkin = makePokemonTheme({
+  id: 'poke-flygon', name: '大颚蚁', badge: '#328 地面', rarityTier: 'common',
+  tagline: '沙丘小将 · 大大的橘色脑袋元气咬住',
+  description: '完整三段进化线：大颚蚁（咬住）→ 16 级超音波幼虫（龙息）→ 36 级沙漠蜻蜓（大地之力）！',
+  accentColor: '#F59E0B', dexId: 328, skillName: '咬住', skillKey: 'normal_low',
+  mouthAnchor: { left: '42%', top: '46%' }, Pet: FlygonPet, Icon: FlygonIcon,
+});
+export const AbsolSkin = makePokemonTheme({
+  id: 'poke-absol', name: '阿勃梭鲁', badge: '#359 恶', rarityTier: 'common',
+  tagline: '灾祸预言 · 银白刃角斩落暗袭要害',
+  description: '2D 平涂动画阿勃梭鲁，冷峻月影下挥出猩红黑紫十字斩。',
+  accentColor: '#64748B', dexId: 359, skillName: '暗袭要害', skillKey: 'dark_nightslash',
+  mouthAnchor: { left: '36%', top: '32%' }, Pet: AbsolPet, Icon: AbsolIcon,
+});
+export const PiplupSkin = makePokemonTheme({
+  id: 'poke-piplup', name: '波加曼', badge: '#393 水', rarityTier: 'common',
+  tagline: '神奥企鹅 · 傲娇可爱的晶莹水枪',
+  description: '神奥御三家三段进化线：波加曼（水枪）→ 16 级波皇子（水之波动）→ 36 级帝王拿波（潮旋）！',
+  accentColor: '#38BDF8', dexId: 393, skillName: '水枪', skillKey: 'water_low',
+  mouthAnchor: { left: '50%', top: '38%' }, Pet: PiplupPet, Icon: PiplupIcon,
+});
+export const ZoroarkSkin = makePokemonTheme({
+  id: 'poke-zoroark', name: '索罗亚', badge: '#570 恶', rarityTier: 'common',
+  tagline: '顽皮小狐 · 释放黑紫恶之波动的幻影幼崽',
+  description: '完整进化线：索罗亚（恶之波动）→ 20 级索罗亚克（暗黑爆破）！',
+  accentColor: '#DC2626', dexId: 570, skillName: '恶之波动', skillKey: 'dark_high',
+  mouthAnchor: { left: '42%', top: '38%' }, Pet: ZoroarkPet, Icon: ZoroarkIcon,
+});
+export const ChandelureSkin = makePokemonTheme({
+  id: 'poke-chandelure', name: '烛光灵', badge: '#607 幽灵 / 火', rarityTier: 'common',
+  tagline: '微光蜡烛 · 静谧摇曳紫焰的小灵火',
+  description: '完整三段进化线：烛光灵（火花）→ 16 级灯火幽灵（鬼火）→ 32 级水晶灯火灵（暗影球）！',
+  accentColor: '#A855F7', dexId: 607, skillName: '火花', skillKey: 'fire_low',
+  mouthAnchor: { left: '50%', top: '58%' }, Pet: ChandelurePet, Icon: ChandelureIcon,
+});
+export const HydreigonSkin = makePokemonTheme({
+  id: 'poke-hydreigon', name: '单首龙', badge: '#633 恶 / 龙', rarityTier: 'pseudo_legendary',
+  tagline: '盲眼幼龙 · 勇猛冲撞积攒暗龙之力',
+  description: '合众准神三段进化线：单首龙（龙卷风）→ 20 级双首暴龙（恶之波动）→ 36 级三首恶龙（流星群）！',
+  accentColor: '#4F46E5', dexId: 633, skillName: '龙卷风', skillKey: 'dragon_low',
+  mouthAnchor: { left: '36%', top: '38%' }, Pet: HydreigonPet, Icon: HydreigonIcon,
+});
+export const ArticunoSkin = makePokemonTheme({
+  id: 'poke-articuno', name: '急冻鸟', badge: '#144 冰 / 飞行', rarityTier: 'sub_legendary',
+  tagline: '冰之传鸟 · 澄澈冰羽席卷极寒暴风雪',
+  description: '2D 平涂动画急冻鸟，漫天冰晶雪幕温柔冻结一切焦虑。',
+  accentColor: '#38BDF8', dexId: 144, skillName: '暴风雪', skillKey: 'ice_blizzard',
+  mouthAnchor: { left: '50%', top: '28%' }, Pet: ArticunoPet, Icon: ArticunoIcon,
+});
+export const ZapdosSkin = makePokemonTheme({
+  id: 'poke-zapdos', name: '闪电鸟', badge: '#145 电 / 飞行', rarityTier: 'sub_legendary',
+  tagline: '雷之传鸟 · 乌云雷霆劈落狂暴打雷',
+  description: '2D 平涂动画闪电鸟，三道通天雷柱炸裂清扫全部待办。',
+  accentColor: '#FACC15', dexId: 145, skillName: '打雷', skillKey: 'electric_thunder',
+  mouthAnchor: { left: '48%', top: '32%' }, Pet: ZapdosPet, Icon: ZapdosIcon,
+});
+export const MoltresSkin = makePokemonTheme({
+  id: 'poke-moltres', name: '火焰鸟', badge: '#146 火 / 飞行', rarityTier: 'sub_legendary',
+  tagline: '炎之传鸟 · 浴火重生的炙热神鸟猛击',
+  description: '2D 平涂动画火焰鸟，如不死鸟般拖曳火海俯冲全场。',
+  accentColor: '#F97316', dexId: 146, skillName: '神鸟猛击', skillKey: 'fire_flareblitz',
+  mouthAnchor: { left: '48%', top: '30%' }, Pet: MoltresPet, Icon: MoltresIcon,
+});
+export const LugiaSkin = makePokemonTheme({
+  id: 'poke-lugia', name: '洛奇亚', badge: '#249 超能力 / 飞行', rarityTier: 'legendary',
+  tagline: '海之守护神 · 振翅轰出螺旋气旋攻击',
+  description: '2D 平涂动画洛奇亚，白蓝巨翼凝聚苍穹飓风横扫全屏。',
+  accentColor: '#60A5FA', dexId: 249, skillName: '气旋攻击', skillKey: 'flying_aeroblast',
+  mouthAnchor: { left: '44%', top: '28%' }, Pet: LugiaPet, Icon: LugiaIcon,
+});
+export const RayquazaSkin = makePokemonTheme({
+  id: 'poke-rayquaza', name: '烈空坐', badge: '#384 龙 / 飞行', rarityTier: 'legendary',
+  tagline: '天空龙神 · 翡翠陨落俯冲画龙点睛',
+  description: '2D 平涂动画烈空坐，盘旋苍穹化作翠金龙影贯通天地。',
+  accentColor: '#10B981', dexId: 384, skillName: '画龙点睛', skillKey: 'dragon_ascent',
+  mouthAnchor: { left: '36%', top: '28%' }, Pet: RayquazaPet, Icon: RayquazaIcon,
+});
 
-  // 二级神（可爱小神兽 / 幻兽向）
-  {
-    id: 'poke-celebi',
-    dexId: 251,
-    name: '时拉比',
-    badge: '#251 超能力 / 草',
-    rarityTier: 'sub_legendary',
-    accentColor: '#4ADE80',
-    tagline: '穿越时空的森林妖精 · 翠绿嫩芽与晶莹双翼',
-    description: '已收录官方图鉴矢量造型，专属动作与技能特效即将到来。',
-  },
-  {
-    id: 'poke-jirachi',
-    dexId: 385,
-    name: '基拉祈',
-    badge: '#385 钢 / 超能力',
-    rarityTier: 'sub_legendary',
-    accentColor: '#FACC15',
-    tagline: '千年苏醒的祈愿星 · 许愿笺与星形头冠',
-    description: '已收录官方图鉴矢量造型，专属动作与技能特效即将到来。',
-  },
-  {
-    id: 'poke-manaphy',
-    dexId: 490,
-    name: '玛纳霏',
-    badge: '#490 水',
-    rarityTier: 'sub_legendary',
-    accentColor: '#38BDF8',
-    tagline: '沧海的王子 · 澄澈蓝身与心形灵珠',
-    description: '已收录官方图鉴矢量造型，专属动作与技能特效即将到来。',
-  },
-  {
-    id: 'poke-shaymin',
-    dexId: 492,
-    name: '谢米',
-    badge: '#492 草',
-    rarityTier: 'sub_legendary',
-    accentColor: '#22C55E',
-    tagline: '感恩花刺猬 · 粉嫩花朵点缀的毛绒小团子',
-    description: '已收录官方图鉴矢量造型，专属动作与技能特效即将到来。',
-  },
-  {
-    id: 'poke-victini',
-    dexId: 494,
-    name: '比克提尼',
-    badge: '#494 超能力 / 火',
-    rarityTier: 'sub_legendary',
-    accentColor: '#FB923C',
-    tagline: '胜利之星 · 大大的 V 字耳带来满满好运',
-    description: '已收录官方图鉴矢量造型，专属动作与技能特效即将到来。',
-  },
-  {
-    id: 'poke-meloetta',
-    dexId: 648,
-    name: '美洛耶塔',
-    badge: '#648 一般 / 超能力',
-    rarityTier: 'sub_legendary',
-    accentColor: '#34D399',
-    tagline: '旋律精灵 · 五线谱长发与灵动歌姬气质',
-    description: '已收录官方图鉴矢量造型，专属动作与技能特效即将到来。',
-  },
-
-  // 一级神
-  {
-    id: 'poke-mewtwo',
-    dexId: 150,
-    name: '超梦',
-    badge: '#150 超能力',
-    rarityTier: 'legendary',
-    accentColor: '#A855F7',
-    tagline: '传说基因 · 压倒性精神念力的最强存在',
-    description: '已收录官方图鉴矢量造型，专属动作与技能特效即将到来。',
-  },
-  {
-    id: 'poke-mew',
-    dexId: 151,
-    name: '梦幻',
-    badge: '#151 超能力',
-    rarityTier: 'legendary',
-    accentColor: '#F472B6',
-    tagline: '万灵始祖 · 蕴含所有宝可梦基因的奇迹幻兽',
-    description: '已收录官方图鉴矢量造型，专属动作与技能特效即将到来。',
-  },
-];
+const COMING_SOON_PRESET_SPECS: ComingSoonPokemonConfig[] = [];
 
 export const COMING_SOON_POKEMON_SKINS: ICompanionTheme[] =
   COMING_SOON_PRESET_SPECS.map(makeComingSoonPokemonTheme);
@@ -653,5 +795,44 @@ export const ALL_BUILTIN_POKEMON_SKINS: ICompanionTheme[] = [
   SylveonSkin,
   GyaradosSkin,
   DragoniteSkin,
+  // Part A: 15 promoted comingSoon Pokémon
+  GengarSkin,
+  SnorlaxSkin,
+  LucarioSkin,
+  TyranitarSkin,
+  SalamenceSkin,
+  MetagrossSkin,
+  GarchompSkin,
+  CelebiSkin,
+  JirachiSkin,
+  ManaphySkin,
+  ShayminSkin,
+  VictiniSkin,
+  MeloettaSkin,
+  MewtwoSkin,
+  MewSkin,
+  // Part B: 22 new popular Pokémon
+  NinetalesSkin,
+  JigglypuffSkin,
+  MeowthSkin,
+  ArcanineSkin,
+  SlowpokeSkin,
+  LaprasSkin,
+  DittoSkin,
+  ScizorSkin,
+  BlazikenSkin,
+  MudkipSkin,
+  GardevoirSkin,
+  FlygonSkin,
+  AbsolSkin,
+  PiplupSkin,
+  ZoroarkSkin,
+  ChandelureSkin,
+  HydreigonSkin,
+  ArticunoSkin,
+  ZapdosSkin,
+  MoltresSkin,
+  LugiaSkin,
+  RayquazaSkin,
   ...COMING_SOON_POKEMON_SKINS,
 ];
